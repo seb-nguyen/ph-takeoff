@@ -258,7 +258,10 @@ Formulas (normative):
   segment from the last point back to the first.
 - **Drawn length** of a wall layer = sum of `polyline_length` of its polylines;
   divided by 2 when `wall_mode == "double_line"` (two faces per wall, so half
-  the total is the centreline length).
+  the total is the centreline length). In double-line mode, end caps are left
+  out first: a segment no longer than the layer's CHB thickness + 0.05 m that
+  is square to its neighbouring segments (|cos| < 0.5) or has none, i.e. the
+  short lines across the wall at jambs and wall ends.
 - **Opening detection** (`cluster_openings`, applied per opening layer):
   polylines whose axis-aligned bounding boxes are within `tol_m` of each other
   (gap ≤ tol, transitively) form one opening. Opening width = the larger side

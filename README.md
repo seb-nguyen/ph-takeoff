@@ -295,9 +295,9 @@ PH Takeoff is a focused MVP. Know these limits before you trust a number:
 - **Double-line mode assumes both faces of every wall are drawn** on the
   chosen layers, and that those layers contain nothing else. A wall drawn
   with one face only is counted at half its length. Furniture, grid lines or
-  column outlines on a wall layer are counted as wall. Short jamb or end-cap
-  lines across the wall thickness add roughly one wall thickness per
-  opening.
+  column outlines on a wall layer are counted as wall. Short jamb and
+  end-cap lines across the wall (up to the CHB thickness + 5 cm) are
+  recognized and left out; caps drawn thicker than that are counted.
 - **Unit guessing.** When `$INSUNITS` is missing, the units are guessed from
   the drawing size: a largest extent over 2000 drawing units means mm, over
   200 means cm, otherwise m. An unusual drawing can be misread. Check the

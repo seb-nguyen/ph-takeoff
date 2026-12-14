@@ -8,6 +8,10 @@ from .models import Settings
 
 Point = tuple[float, float]
 
+# Drawn wall thickness often includes plaster/finish, so an end cap can be a
+# bit longer than the CHB itself.
+END_CAP_SLACK_M = 0.05
+
 
 @dataclass
 class Opening:
@@ -116,9 +120,14 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
 
     walls = []
     for sel in settings.wall_layers:
-        drawn = sum(polyline_length(p) for p in by_layer.get(sel.layer, []))
+        layer_polys = by_layer.get(sel.layer, [])
         if settings.wall_mode == "double_line":
-            drawn /= 2  # both faces are drawn; half the total is the centreline length
+            # Both faces are drawn; half the total is the centreline length.
+            # End caps (jambs, wall ends) are not wall length, so leave them out.
+            cap_m = factors["chb"]["sizes"][sel.chb_size]["thickness_m"] + END_CAP_SLACK_M
+            drawn = sum(_face_length(p, cap_m) for p in layer_polys) / 2
+        else:
+            drawn = sum(polyline_length(p) for p in layer_polys)
         own = [o for o in openings if o.wall_layer == sel.layer]
         gross_length = drawn
         if settings.openings_break_walls:
@@ -132,6 +141,35 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             gross_area, openings_area, max(gross_area - openings_area, 0.0),
         ))
     return Takeoff(walls, openings, warnings)
+
+
+def _face_length(p: Polyline, cap_m: float) -> float:
+    """Length of a double-line wall polyline without its end caps.
+
+    An end cap is a segment no longer than cap_m that is square to its
+    neighbours (or has none): the line drawn across the wall at a door/window
+    jamb or a wall end. Counted, each opening would add a wall thickness.
+    Chords of a curved wall are short too, but nearly parallel to their
+    neighbours, so they are kept.
+    """
+    segs = _segments(p)
+    n = len(segs)
+    total = 0.0
+    for i, seg in enumerate(segs):
+        length = math.dist(*seg)
+        neighbours = [(i - 1) % n, (i + 1) % n] if p.closed else [j for j in (i - 1, i + 1) if 0 <= j < n]
+        is_cap = length <= cap_m and all(_abs_cos(seg, segs[j]) < 0.5 for j in neighbours if j != i)
+        if not is_cap:
+            total += length
+    return total
+
+
+def _abs_cos(s: tuple[Point, Point], t: tuple[Point, Point]) -> float:
+    """|cos| of the angle between two segments: 1 = parallel, 0 = square."""
+    (a, b), (c, d) = s, t
+    ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    norm = math.hypot(ux, uy) * math.hypot(vx, vy)
+    return abs(ux * vx + uy * vy) / norm if norm else 0.0
 
 
 def _segments(p: Polyline) -> list[tuple[Point, Point]]:

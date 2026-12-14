@@ -104,6 +104,40 @@ def test_double_line_wall_with_door_gap(factors):
     assert wall_numbers(w) == approx((4.1, 5.0, 15.0, 1.89, 13.11))
 
 
+def test_double_line_ignores_jamb_and_end_cap_lines(factors):
+    # Same wall, now with the 0.15 m lines architects draw across the wall at
+    # both jambs and both wall ends. They are not wall length.
+    faces = [
+        line("W", (0, 0), (2, 0)), line("W", (2.9, 0), (5, 0)),
+        line("W", (0, 0.15), (2, 0.15)), line("W", (2.9, 0.15), (5, 0.15)),
+    ]
+    caps = [line("W", (x, 0), (x, 0.15)) for x in (0, 2, 2.9, 5)]
+    s = settings([("W", "6in")], [("D", "door")], wall_mode="double_line")
+    w = compute_takeoff(faces + caps + door("D", (2.0, 0.15), 0.9), s, factors).walls[0]
+    # caps dropped: 8.2 / 2 = 4.1 (counting them would give (8.2 + 0.6) / 2 = 4.4)
+    assert wall_numbers(w) == approx((4.1, 5.0, 15.0, 1.89, 13.11))
+
+
+def test_double_line_closed_wall_pieces_drop_their_short_sides(factors):
+    # The wall drawn as two closed rectangles either side of the door gap.
+    pieces = [
+        line("W", (0, 0), (2, 0), (2, 0.15), (0, 0.15), closed=True),
+        line("W", (2.9, 0), (5, 0), (5, 0.15), (2.9, 0.15), closed=True),
+    ]
+    w = compute_takeoff(pieces, settings([("W", "6in")], wall_mode="double_line"), factors).walls[0]
+    # long sides only: (2 + 2 + 2.1 + 2.1) / 2 = 4.1
+    assert w.drawn_length_m == approx(4.1)
+
+
+def test_double_line_keeps_short_chords_of_a_curved_wall(factors):
+    # A quarter-circle face, R = 2 m, flattened into 40 chords of ~0.079 m:
+    # each is shorter than an end cap but runs in line with its neighbours.
+    arc = line("W", *[(2 * math.cos(a), 2 * math.sin(a))
+                      for a in (i * (math.pi / 2) / 40 for i in range(41))])
+    w = compute_takeoff([arc], settings([("W", "4in")], wall_mode="double_line"), factors).walls[0]
+    assert w.drawn_length_m == approx(polyline_length(arc) / 2)
+
+
 # --- cluster_openings ----------------------------------------------------------
 def test_cluster_door_leaf_and_arc_is_one_opening():
     clusters = cluster_openings(door("D", (1.0, 2.0), 0.9), TOL)
