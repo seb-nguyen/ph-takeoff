@@ -14,7 +14,7 @@ a contractor-style Excel file.
 - [x] 6. Docs agent (`/docs`, `README.md`)
 - [x] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
 - [ ] 8. Fresh reviewer agent checks math and code; fix findings
-- [ ] 9. Screenshot for the README
+- [x] 9. Screenshot for the README
 - [ ] 10. Public GitHub repo created with `gh`, everything pushed
 - [ ] 11. `SUMMARY.md`
 
