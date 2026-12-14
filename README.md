@@ -34,6 +34,12 @@ Fajardo.
 - **DXF upload** (up to 20 MB), or one click to load a bundled sample plan.
 - **Plan preview** drawn as SVG, plus a list of layers with their entity
   counts and total line lengths.
+- **3D view.** One click raises the plan to wall height. Walls are colored by
+  CHB size, the wall above doors and around windows is filled back in (the
+  same add-back the takeoff uses), and doors and windows are see-through
+  panes. Click a wall to see its layer's working (drawn length + openings ×
+  height − openings = net area), or an opening to see width × height. Window
+  heads are lined up with door heads, since a plan has no sill heights.
 - **Layer roles.** Give each layer one role: ignore, wall 4" CHB, wall 6" CHB,
   door or window. The app pre-selects roles by guessing from common English,
   Filipino and Spanish layer names (`WALL`/`PADER`, `DOOR`/`PINTO`,
@@ -49,8 +55,9 @@ Fajardo.
   - 10 mm rebar
   - plaster: cement and sand
   - wall footing: cement, sand and gravel
-- **Editable unit prices.** Type in your supplier's prices. The browser
-  remembers them, and the estimate and Excel file use them.
+- **Editable unit prices.** Prices change by region, supplier and month, so
+  the defaults are labeled as rough samples. Type in your supplier's prices.
+  The browser remembers them, and the estimate and Excel file use them.
 - **Excel export** with four sheets:
   - **Estimate**: sections numbered I, II, III, live `=Qty*UnitCost` formulas,
     subtotals and a grand total
@@ -138,7 +145,7 @@ The full API and formula specification is in
 | Layer | Tools |
 |-------|-------|
 | Backend | Python 3.12, FastAPI, Uvicorn, pydantic v2, ezdxf, openpyxl, `tomllib` |
-| Frontend | React 19, Vite, plain CSS, SVG plan preview (no UI or state libraries) |
+| Frontend | React 19, Vite, plain CSS, SVG plan preview, three.js 3D view (loaded only when opened; no UI or state libraries) |
 | Tests | pytest, httpx (FastAPI `TestClient`) |
 | Hosting | Render (API, free tier), Vercel (static frontend, free tier) |
 

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import * as api from './api.js'
 import LayerTable from './LayerTable.jsx'
 import PlanPreview from './PlanPreview.jsx'
 import Results from './Results.jsx'
 import SettingsForm from './SettingsForm.jsx'
 import { guessRole, layerSettings } from './roles.js'
+
+// three.js is big: load it only when someone opens the 3D view.
+const Plan3D = lazy(() => import('./Plan3D.jsx'))
 
 const PRICES_KEY = 'ph-takeoff:prices'
 
@@ -37,6 +40,9 @@ export default function App() {
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [slowRequests, setSlowRequests] = useState(0)
+  const [show3d, setShow3d] = useState(false)
+  // Stable, so the memoized plan preview doesn't redraw on every keystroke.
+  const setRegion = useCallback((region) => setSettings((s) => s && { ...s, region }), [])
 
   const defaultPrices = Object.fromEntries((defaults?.items ?? []).map((i) => [i.code, i.unit_price]))
   const priceOverrides = Object.fromEntries(Object.entries(prices).map(([code, v]) => [code, Math.max(0, Number(v) || 0)]))
@@ -76,6 +82,7 @@ export default function App() {
 
   function loadFile(newFile) {
     setFile(newFile)
+    setSettings((s) => s && { ...s, region: null }) // a box drawn on the last drawing means nothing on this one
     setPlan(null)
     setRoles({})
     setEstimate(null)
@@ -164,7 +171,7 @@ export default function App() {
       <main className="layout">
         {slowRequests > 0 && (
           <p className="banner info" role="status">
-            Waking up the server (free hosting sleeps when idle, up to ~1 minute)…
+            Still working… Large drawings take a while to read, and the free server can take up to a minute to wake up.
           </p>
         )}
         {error && (
@@ -236,9 +243,21 @@ export default function App() {
 
             <div className="column">
               <section className="card">
-                <h2>Floor plan</h2>
-                {plan ? (
-                  <PlanPreview plan={plan} roles={roles} openings={shownEstimate?.openings} />
+                <div className="card-head">
+                  <h2>Floor plan</h2>
+                  {plan && (
+                    <div className="toggle" role="group" aria-label="View">
+                      <button type="button" aria-pressed={!show3d} onClick={() => setShow3d(false)}>2D</button>
+                      <button type="button" aria-pressed={show3d} onClick={() => setShow3d(true)}>3D</button>
+                    </div>
+                  )}
+                </div>
+                {plan && show3d ? (
+                  <Suspense fallback={<p className="placeholder">Loading the 3D view…</p>}>
+                    <Plan3D plan={plan} roles={roles} estimate={shownEstimate} settings={settings} />
+                  </Suspense>
+                ) : plan ? (
+                  <PlanPreview plan={plan} roles={roles} openings={shownEstimate?.openings} region={settings.region} onRegionChange={setRegion} />
                 ) : (
                   <p className="placeholder">
                     {file ? `Reading ${file.name}…` : 'Upload a DXF floor plan or try a sample to see it here.'}

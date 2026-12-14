@@ -112,7 +112,10 @@ export default function Results({ estimate, stale, prices, unitPrices, onPriceCh
             Reset to default prices
           </button>
         </div>
-        <p className="muted">Edit unit prices to match your supplier. They are saved in this browser.</p>
+        <p className="muted">
+          Default prices are rough 2025 Metro Manila samples, not quotes. Replace them with your supplier's prices; they are
+          saved in this browser.
+        </p>
         <div className="table-wrap">
           <table>
             <thead>
