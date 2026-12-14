@@ -237,3 +237,28 @@ def test_invalid_settings_are_rejected(settings):
 def test_file_over_20_mb_is_413():
     r = client.post("/api/parse", files=upload(b"0" * (20 * 1024 * 1024 + 1), "huge.dxf"))
     assert r.status_code == 413
+
+
+# --- review fixes ----------------------------------------------------------------------------
+@pytest.mark.parametrize("roles", [
+    {"wall_layers": [{"layer": "A-WALL", "chb_size": "6in"}] * 2},             # counted twice
+    {"wall_layers": [{"layer": "A-WALL"}], "opening_layers": [{"layer": "A-WALL", "kind": "door"}]},
+])
+def test_a_layer_can_have_only_one_role(roles):
+    assert post("/api/estimate", {**ROOM_SETTINGS, **roles}).status_code == 400
+
+
+def test_absurd_price_is_rejected_not_a_500():
+    # 1e306 x 1247 pcs overflows to Infinity, which JSON can't carry.
+    assert post("/api/estimate", {**ROOM_SETTINGS, "prices": {"CHB6": 1e306}}).status_code == 400
+
+
+def test_user_text_starting_with_equals_stays_text_in_excel():
+    r = post("/api/export", {**ROOM_SETTINGS, "project_name": "=HYPERLINK(\"http://x\")"})
+    cell = openpyxl.load_workbook(io.BytesIO(r.content))["Estimate"]["B3"]
+    assert (cell.value, cell.data_type) == ('=HYPERLINK("http://x")', "s")
+
+
+def test_oversized_body_is_refused_from_its_content_length():
+    r = client.post("/api/parse", content=b"x", headers={"content-length": str(30 * 1024 * 1024)})
+    assert r.status_code == 413

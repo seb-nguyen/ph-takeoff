@@ -330,3 +330,56 @@ def test_no_wall_layers_leaves_openings_unassigned_with_warning(factors):
     assert t.openings[0].wall_layer is None
     assert t.openings[0].width_m == approx(0.9)
     assert t.warnings
+
+
+# --- review fixes ----------------------------------------------------------------
+def test_end_caps_detected_across_separate_lines_and_kept_on_exploded_curves(factors):
+    # An exploded drawing: every segment its own LINE. A quarter-circle wall
+    # face (R = 2 m, 40 chords) must keep its length; nothing here is a cap.
+    pts = [(2 * math.cos(a), 2 * math.sin(a)) for a in (i * (math.pi / 2) / 40 for i in range(41))]
+    chords = [line("W", a, b) for a, b in zip(pts, pts[1:])]
+    w = compute_takeoff(chords, settings([("W", "4in")], wall_mode="double_line"), factors).walls[0]
+    assert w.drawn_length_m == approx(sum(polyline_length(c) for c in chords) / 2)
+
+
+def test_short_face_piece_in_line_with_its_neighbours_is_kept(factors):
+    # One 3 m face split into 1.41 + 0.18 + 1.41 m LINEs; the 0.18 m piece is short but in line.
+    face = [line("W", (0, 0), (1.41, 0)), line("W", (1.41, 0), (1.59, 0)), line("W", (1.59, 0), (3, 0))]
+    w = compute_takeoff(face, settings([("W", "6in")], wall_mode="double_line"), factors).walls[0]
+    assert w.drawn_length_m == approx(1.5)
+
+
+def test_cap_drawn_at_chb_plus_plaster_is_a_cap_even_far_from_origin(factors):
+    # 4" CHB drawn 150 mm thick (100 + 2 x 25 mm plaster): right on the 0.10 + 0.05 limit,
+    # where float noise at y = 12.345 m used to push it over.
+    y0 = 12.345
+    faces = [line("W", (0, y0), (5, y0)), line("W", (0, y0 + 0.15), (5, y0 + 0.15))]
+    caps = [line("W", (x, y0), (x, y0 + 0.15)) for x in (0, 5)]
+    w = compute_takeoff(faces + caps, settings([("W", "4in")], wall_mode="double_line"), factors).walls[0]
+    assert w.drawn_length_m == approx(5.0)
+
+
+def test_door_next_to_a_partition_goes_to_its_own_wall(factors):
+    # Exterior wall faces at y = 0 and 0.15, stopped at a 0.9 m door from x = 0.3 to 1.2.
+    # A partition starts at x = 0.10..0.20, closer to the door's centre (0.75, 0.6)
+    # than the exterior faces are (their nearest points are the jambs).
+    ext = [line("EXT", (-5, 0), (0.3, 0)), line("EXT", (1.2, 0), (6, 0)),
+           line("EXT", (-5, 0.15), (0.3, 0.15)), line("EXT", (1.2, 0.15), (6, 0.15))]
+    part = [line("INT", (0.1, 0.15), (0.1, 4)), line("INT", (0.2, 0.15), (0.2, 4))]
+    s = settings([("EXT", "6in"), ("INT", "4in")], [("D", "door")])
+    hinged_at_far_jamb = [
+        line("D", (1.2, 0.15), (1.2, 1.05)),  # open leaf
+        line("D", *[(1.2 - 0.9 * math.cos(a), 0.15 + 0.9 * math.sin(a))  # swing from x = 0.3
+                    for a in (i * (math.pi / 2) / 12 for i in range(13))]),
+    ]
+    t = compute_takeoff(ext + part + hinged_at_far_jamb, s, factors)
+    # centre to EXT jamb: hypot(0.45, 0.45) = 0.64 > centre to partition: 0.55,
+    # but the door's box touches the EXT jamb (0) and is 0.10 from the partition.
+    assert [o.wall_layer for o in t.openings] == ["EXT"]
+
+
+def test_implausible_plan_size_warns_about_units(factors):
+    # No house is 5 km across: the file's units are probably wrong.
+    big = [line("W", (0, 0), (5000, 0))]
+    t = compute_takeoff(big, settings([("W", "4in")], wall_mode="centerline"), factors)
+    assert any("drawing units" in w for w in t.warnings)

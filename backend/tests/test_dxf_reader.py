@@ -273,3 +273,27 @@ def test_dxf_without_supported_geometry_raises_value_error():
     msp.add_text("only text here", dxfattribs={"layer": "TEXT"})
     with pytest.raises(ValueError):
         read_dxf(dxf_bytes(doc))
+
+
+# --- review fixes ----------------------------------------------------------------
+def test_mline_walls_are_read():
+    # AutoCAD's multiline: one entity, drawn as two parallel lines (the default style).
+    doc, msp = new_doc()
+    msp.add_mline([(0, 0), (5000, 0)], dxfattribs={"layer": "WALL"})
+    total = sum(math.dist(a, b) for p in on(read_dxf(dxf_bytes(doc)), "WALL") for a, b in segments(p))
+    assert total == approx(10.0, abs=0.01)  # two 5 m faces
+
+
+def test_minsert_gives_every_copy():
+    doc, msp = new_doc()
+    doc.blocks.new("BAR").add_line((0, 0), (1000, 0))
+    msp.add_blockref("BAR", (0, 0), dxfattribs={"layer": "ARR"}).grid(size=(3, 1), spacing=(500, 0))
+    assert len(on(read_dxf(dxf_bytes(doc)), "ARR")) == 3
+
+
+def test_absurdly_large_drawing_is_refused_before_flattening():
+    # Without the guard, this one circle is split into billions of points.
+    doc, msp = new_doc()
+    msp.add_circle((0, 0), radius=1e11, dxfattribs={"layer": "X"})
+    with pytest.raises(ValueError, match="km across"):
+        read_dxf(dxf_bytes(doc))
