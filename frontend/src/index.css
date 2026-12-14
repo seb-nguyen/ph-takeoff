@@ -98,6 +98,12 @@ body {
   padding: 16px 18px;
 }
 
+/* Results computed for settings that have since changed. */
+.card.stale {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
 .card h2 {
   margin: 0 0 10px;
   font-size: 1.05rem;

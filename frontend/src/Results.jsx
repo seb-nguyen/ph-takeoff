@@ -7,17 +7,21 @@ const lineAmount = (quantity, price) => Math.round(quantity * price * 100) / 100
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export default function Results({ estimate, prices, unitPrices, onPriceChange, onResetPrices, onExport, exporting }) {
+export default function Results({ estimate, stale, prices, unitPrices, onPriceChange, onResetPrices, onExport, exporting }) {
   const { walls, openings, bom, materials, warnings } = estimate
   const amountOf = (line) => lineAmount(line.quantity, unitPrices[line.code] ?? line.unit_price)
   const grandTotal = bom.reduce((sum, line) => sum + amountOf(line), 0)
-  const sections = Object.entries(Object.groupBy(bom, (line) => line.section))
+  // A plain loop rather than Object.groupBy, which Safari before 17.4 lacks.
+  const sections = {}
+  for (const line of bom) (sections[line.section] ??= []).push(line)
   const wallTotal = (key) => walls.reduce((sum, w) => sum + w[key], 0)
   const doors = openings.filter((o) => o.kind === 'door').length
+  // Dimmed while a newer estimate is on its way (or failed), so old numbers never pass for current ones.
+  const card = stale ? 'card stale' : 'card'
 
   return (
     <>
-      <section className="card">
+      <section className={card} aria-busy={stale}>
         <h2>Wall takeoff</h2>
         {warnings.length > 0 && (
           <ul className="banner warn">
@@ -69,7 +73,7 @@ export default function Results({ estimate, prices, unitPrices, onPriceChange, o
         </p>
       </section>
 
-      <section className="card">
+      <section className={card} aria-busy={stale}>
         <h2>Bill of materials</h2>
         <div className="table-wrap">
           <table>
@@ -81,7 +85,7 @@ export default function Results({ estimate, prices, unitPrices, onPriceChange, o
                 <th scope="col" className="num">Amount</th>
               </tr>
             </thead>
-            {sections.map(([section, lines]) => (
+            {Object.entries(sections).map(([section, lines]) => (
               <tbody key={section}>
                 <tr className="section-row">
                   <th scope="rowgroup" colSpan={3}>{section}</th>
@@ -101,7 +105,7 @@ export default function Results({ estimate, prices, unitPrices, onPriceChange, o
         </div>
       </section>
 
-      <section className="card">
+      <section className={card} aria-busy={stale}>
         <div className="card-head">
           <h2>Cost estimate</h2>
           <button type="button" onClick={onResetPrices} disabled={Object.keys(prices).length === 0}>
@@ -151,8 +155,8 @@ export default function Results({ estimate, prices, unitPrices, onPriceChange, o
           </table>
         </div>
         <div className="actions">
-          <button type="button" className="primary" onClick={onExport} disabled={exporting}>
-            {exporting ? 'Preparing Excel file…' : 'Download Excel estimate'}
+          <button type="button" className="primary" onClick={onExport} disabled={exporting || stale}>
+            {exporting ? 'Preparing Excel file…' : stale ? 'Updating estimate…' : 'Download Excel estimate'}
           </button>
         </div>
       </section>

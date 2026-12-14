@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as api from './api.js'
 import LayerTable from './LayerTable.jsx'
 import PlanPreview from './PlanPreview.jsx'
@@ -32,6 +32,7 @@ export default function App() {
   const [file, setFile] = useState(null) // the DXF, re-sent with every call (stateless API)
   const [plan, setPlan] = useState(null) // POST /api/parse result
   const [roles, setRoles] = useState({}) // layer name -> role value from roles.js
+  const parsedFile = useRef(null) // the file the shown plan was parsed from
   const [estimate, setEstimate] = useState(null) // POST /api/estimate result
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
@@ -45,6 +46,9 @@ export default function App() {
   // As a string, the request body is an effect dependency that only changes
   // when a value inside it really changed.
   const settingsJson = settings && layers ? JSON.stringify({ ...settings, ...layers, prices: priceOverrides }) : ''
+  // What an estimate's quantities depend on. Prices are left out: price edits
+  // already re-total on screen instantly, so they don't make the numbers stale.
+  const estimateKey = settings && layers ? JSON.stringify({ ...settings, ...layers }) : ''
 
   // Every request goes through here, so all errors land in one banner and a
   // slow one (the free backend host sleeps when idle) shows the wake-up note.
@@ -105,9 +109,12 @@ export default function App() {
     call(() => api.parsePlan(file, units, controller.signal)).then((result) => {
       if (controller.signal.aborted) return
       if (!result) {
-        loadFile(null) // unreadable file: back to the empty state, the banner says why
+        // A new unreadable file: back to the empty state, the banner says why. A failed
+        // re-parse (units change, network blip) keeps the plan and the user's roles.
+        if (parsedFile.current !== file) loadFile(null)
         return
       }
+      parsedFile.current = file
       setPlan(result)
       // Keep roles the user already chose (a units change keeps layer names).
       setRoles((prev) => Object.fromEntries(result.layers.map((l) => [l.name, prev[l.name] ?? guessRole(l.name)])))
@@ -122,13 +129,13 @@ export default function App() {
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       const result = await call(() => api.getEstimate(file, settingsJson, controller.signal))
-      if (result) setEstimate(result)
+      if (result) setEstimate({ key: estimateKey, result })
     }, 400)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [file, settingsJson, hasWalls])
+  }, [file, settingsJson, estimateKey, hasWalls])
 
   async function downloadExcel() {
     setExporting(true)
@@ -144,7 +151,8 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url))
   }
 
-  const shownEstimate = hasWalls ? estimate : null
+  const shownEstimate = hasWalls ? estimate?.result : null
+  const stale = estimate?.key !== estimateKey
 
   return (
     <>
@@ -245,6 +253,7 @@ export default function App() {
               {shownEstimate && (
                 <Results
                   estimate={shownEstimate}
+                  stale={stale}
                   prices={prices}
                   unitPrices={unitPrices}
                   onPriceChange={(code, value) => setPrices((p) => ({ ...p, [code]: value }))}
