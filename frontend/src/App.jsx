@@ -77,6 +77,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [slowRequests, setSlowRequests] = useState(0)
   const [show3d, setShow3d] = useState(false)
+  const [printedOn, setPrintedOn] = useState('')
   // Stable, so the memoized plan preview doesn't redraw on every keystroke.
   const setRegion = useCallback((region) => setSettings((s) => s && { ...s, region }), [])
 
@@ -151,6 +152,13 @@ export default function App() {
     if (sample) loadSample(sample)
   }, [])
 
+  // Date the printed report, whether printed from the button or with Ctrl+P.
+  useEffect(() => {
+    const stamp = () => setPrintedOn(new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' }))
+    window.addEventListener('beforeprint', stamp)
+    return () => window.removeEventListener('beforeprint', stamp)
+  }, [])
+
   useEffect(() => {
     localStorage.setItem(PRICES_KEY, JSON.stringify(prices))
     localStorage.setItem(SPECS_KEY, JSON.stringify(specs))
@@ -203,6 +211,12 @@ export default function App() {
     if (result) download(result.blob, result.name)
   }
 
+  // The 3D view is a canvas that prints blank, so print the 2D plan.
+  function printReport() {
+    setShow3d(false)
+    setTimeout(() => window.print(), 100)
+  }
+
   async function saveProject() {
     const state = {
       settings,
@@ -241,6 +255,12 @@ export default function App() {
         <p>Upload a DXF floor plan, tag its wall and opening layers, and get a CHB bill of materials with a peso cost estimate.</p>
       </header>
 
+      {/* Only on paper: who and what the printed report is for. */}
+      {settings && plan && (
+        <div className="print-only print-head">
+          <strong>{settings.project_name}</strong> · Drawing {plan.filename} · Printed {printedOn}
+        </div>
+      )}
       <main className="layout">
         {slowRequests > 0 && (
           <p className="banner info" role="status">
@@ -414,6 +434,7 @@ export default function App() {
                   onMarkupChange={(key, value) => setMarkups((m) => ({ ...m, [key]: value }))}
                   onResetMarkups={() => setMarkups({})}
                   onExport={downloadExcel}
+                  onPrint={printReport}
                   exporting={exporting}
                 />
               )}

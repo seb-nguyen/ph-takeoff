@@ -500,8 +500,9 @@ fieldset.specs:disabled .form {
 /* ---- Project cost ---- */
 
 .cost-summary th[scope='row'] {
-  width: 2rem;
+  width: 2.6rem;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .cost-summary .subtotal-row td,
@@ -669,4 +670,149 @@ label.button:focus-within {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ---- Cost split: a thin segmented bar (categorical slots, fixed order) ---- */
+
+.series-1 { --c: #257de0; }
+.series-2 { --c: #f47230; }
+.series-3 { --c: #00b894; }
+.series-4 { --c: #f2a600; }
+.series-5 { --c: #ee7fac; }
+
+.cost-split {
+  margin: 4px 0 6px;
+}
+
+.split-bar {
+  display: flex;
+  gap: 2px; /* the surface gap between parts */
+  height: 8px;
+}
+
+.split-bar span {
+  flex-basis: 0;
+  min-width: 2px;
+  background: var(--c);
+}
+
+.split-bar span:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.split-bar span:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.split-bar span:only-child {
+  border-radius: 4px;
+}
+
+.split-bar span:hover,
+.split-bar span:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.split-readout {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  min-height: 1.2em;
+}
+
+.swatch-block {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--c);
+  vertical-align: -1px;
+}
+
+/* ---- Print: the results as a report ---- */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  :root {
+    background: #fff;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-head {
+    padding: 0 0 8px;
+    font-size: 0.9rem;
+  }
+
+  .app-header {
+    padding: 0 0 6px;
+    border: 0;
+  }
+
+  .app-header p,
+  .layout > .column:first-child,
+  .layout > .banner,
+  .layout > p,
+  .column > .banner,
+  .column > p,
+  .plan-tools,
+  .region-note,
+  .card-head button,
+  .card-head .toggle,
+  .actions,
+  .split-readout {
+    display: none;
+  }
+
+  .layout {
+    display: block;
+    max-width: none;
+    padding: 0;
+  }
+
+  .column {
+    display: block;
+  }
+
+  .card {
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    break-inside: avoid;
+  }
+
+  .card.stale {
+    opacity: 1;
+  }
+
+  .plan svg {
+    max-height: 120mm;
+    border: 0;
+  }
+
+  /* Typed values print as text, not as empty-looking boxes. */
+  input[type='number'] {
+    padding: 0;
+    border: 0;
+    background: none;
+    appearance: textfield;
+  }
+
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .split-bar span {
+    print-color-adjust: exact;
+  }
 }

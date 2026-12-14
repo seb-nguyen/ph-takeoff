@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { costSummary, MARKUPS } from './costs.js'
 import { metres, money, qty } from './format.js'
 import { sameType } from './roles.js'
@@ -27,8 +28,10 @@ export default function Results({
   onMarkupChange,
   onResetMarkups,
   onExport,
+  onPrint,
   exporting,
 }) {
+  const [splitHover, setSplitHover] = useState(null) // the part of the cost bar under the pointer
   // `?? []`: the frontend and API deploy separately, so tolerate an API a version behind.
   const { walls, openings, bom, materials, warnings, opening_types: openingTypes = [] } = estimate
   const amountOf = (line) => lineAmount(line.quantity, unitPrices[line.code] ?? line.unit_price)
@@ -41,6 +44,13 @@ export default function Results({
   const cost = costSummary(grandTotal, markups, netArea)
   // The amount each markup row adds.
   const markupAmount = { labor_pct: cost.labor, contingency_pct: cost.contingency, overhead_profit_pct: cost.overheadProfit, vat_pct: cost.vat }
+  // The parts of the total, in row order; each one's colour is a fixed categorical slot.
+  const parts = [
+    { row: 'A', name: 'Materials', amount: cost.materials },
+    ...MARKUPS.map((m) => ({ row: m.row, name: m.label, amount: markupAmount[m.key] })),
+  ].map((part, i) => ({ ...part, slot: i + 1, share: cost.total > 0 ? (part.amount / cost.total) * 100 : 0 }))
+  const slotOf = Object.fromEntries(parts.map((part) => [part.row, part.slot]))
+  const describe = (part) => `${part.name}: ${money(part.amount)} (${part.share.toFixed(1)}%)`
   const doors = openings.filter((o) => o.kind === 'door').length
   // Dimmed while a newer estimate is on its way (or failed), so old numbers never pass for current ones.
   const card = stale ? 'card stale' : 'card'
@@ -253,11 +263,37 @@ export default function Results({
           </button>
         </div>
         <p className="muted">Labor and markups on top of the materials, the way a contractor prices the job. Set any rate to 0.</p>
+        {cost.total > 0 && (
+          <div className="cost-split">
+            <div className="split-bar" role="img" aria-label={`Total project cost split: ${parts.map(describe).join('; ')}`}>
+              {parts
+                .filter((part) => part.amount > 0)
+                .map((part) => (
+                  <span
+                    key={part.row}
+                    className={`series-${part.slot}`}
+                    style={{ flexGrow: part.amount }}
+                    tabIndex={0}
+                    aria-label={describe(part)}
+                    onPointerEnter={() => setSplitHover(part)}
+                    onPointerLeave={() => setSplitHover(null)}
+                    onFocus={() => setSplitHover(part)}
+                    onBlur={() => setSplitHover(null)}
+                  />
+                ))}
+            </div>
+            <p className="split-readout muted" aria-live="polite">
+              {splitHover ? describe(splitHover) : 'Point at the bar to see each part of the total.'}
+            </p>
+          </div>
+        )}
         <div className="table-wrap">
           <table className="cost-summary">
             <tbody>
               <tr>
-                <th scope="row">A</th>
+                <th scope="row">
+                  <i className={`swatch-block series-${slotOf.A}`} />A
+                </th>
                 <td>Materials</td>
                 <td />
                 <td className="num">{money(cost.materials)}</td>
@@ -265,7 +301,10 @@ export default function Results({
               {MARKUPS.map(({ key, row, label, base, hint }) => (
                 <MarkupRows key={key} row={key} cost={cost}>
                   <tr>
-                    <th scope="row">{row}</th>
+                    <th scope="row">
+                      <i className={`swatch-block series-${slotOf[row]}`} />
+                      {row}
+                    </th>
                     <td>
                       {label} <span className="muted">(% of {base}{hint ? `; ${hint}` : ''})</span>
                     </td>
@@ -304,6 +343,9 @@ export default function Results({
           </table>
         </div>
         <div className="actions">
+          <button type="button" onClick={onPrint} disabled={stale}>
+            Print report
+          </button>
           <button type="button" className="primary" onClick={onExport} disabled={exporting || stale}>
             {exporting ? 'Preparing Excel file…' : stale ? 'Updating estimate…' : 'Download Excel estimate'}
           </button>

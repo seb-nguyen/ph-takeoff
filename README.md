@@ -91,7 +91,11 @@ Fajardo.
 - **Project cost.** The materials total is taken to a contract price the way
   PH contractors build one: labor (% of materials), contingency and
   overhead & profit (% of direct cost), and VAT, with the cost per m² of
-  wall. Every rate is editable; set any to 0.
+  wall. Every rate is editable; set any to 0. A bar shows how the total
+  splits.
+- **Printed report.** Print the results (or save them as PDF) as a clean
+  report: project, drawing and date, the plan with its opening marks, the
+  takeoff, the schedule, the bill of materials and the project cost.
 - **Excel export** with five sheets:
   - **Estimate**: sections numbered I, II, III, live `=Qty*UnitCost` formulas,
     subtotals, the materials total, and a project cost summary whose rates
