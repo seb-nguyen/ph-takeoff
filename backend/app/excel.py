@@ -161,6 +161,19 @@ def _takeoff_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
         _as_text(ws.cell(r, 1))
         _as_text(ws.cell(r, 6))
 
+    if takeoff.columns:
+        r += 3
+        ws.cell(r, 1, "Columns (RC)").font = BOLD
+        _header(ws, r + 1, ["Mark", "Shape", "Width (m)", "Depth (m)", "Height (m)", "Qty", "Concrete (m³)"])
+        first = r + 2
+        for r, c in enumerate(takeoff.column_types, start=first):
+            _row(ws, r, [c.mark, "Round" if c.shape == "round" else "Rectangular", round(c.width_m, 3),
+                         round(c.depth_m, 3), c.height_m, c.count, round(c.volume_m3, 3)],
+                 formats={3: NUMBER, 4: NUMBER, 5: NUMBER, 7: NUMBER})
+        r += 1
+        _row(ws, r, ["TOTAL", None, None, None, None, f"=SUM(F{first}:F{r - 1})", f"=SUM(G{first}:G{r - 1})"],
+             bold=True, fill=HEADER_FILL, formats={7: NUMBER})
+
 
 def _schedule_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
     """Door and window schedule: one row per opening type, as on the plans' schedule sheet."""

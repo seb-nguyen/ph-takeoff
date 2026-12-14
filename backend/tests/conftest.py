@@ -34,7 +34,10 @@ def pin_factors(f: dict) -> dict:
     f["concrete"]["classes"]["B"].update(cement_bags_per_m3=7.5, sand_m3_per_m3=0.50, gravel_m3_per_m3=1.0)
     f["footing"].update(width_m=0.60, thickness_m=0.20, concrete_class="A")
     f["openings"]["cluster_tolerance_m"] = 0.20
-    prices = {"CHB4": 16.0, "CHB6": 22.0, "CEMENT": 265.0, "SAND": 1500.0, "GRAVEL": 1700.0, "REBAR10": 210.0}
+    f["columns"].update(concrete_class="A", main_bars=4, main_bar_mm=16, tie_spacing_m=0.15, cover_m=0.04,
+                        splice_m=0.60, hook_m=0.075, min_size_m=0.10, max_size_m=1.50)
+    prices = {"CHB4": 16.0, "CHB6": 22.0, "CEMENT": 265.0, "SAND": 1500.0, "GRAVEL": 1700.0, "REBAR10": 210.0,
+              "REBAR12": 310.0, "REBAR16": 550.0}
     for code, price in prices.items():
         f["items"][code]["price"] = price
     return f

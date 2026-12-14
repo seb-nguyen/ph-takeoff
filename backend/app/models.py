@@ -25,6 +25,11 @@ class OpeningLayer(BaseModel):
     kind: Literal["door", "window"]
 
 
+class ColumnLayer(BaseModel):
+    """A layer whose closed shapes are reinforced concrete columns."""
+    layer: str
+
+
 class OpeningHeight(BaseModel):
     """The height of one opening type: every opening of this kind whose width is
     within takeoff.TYPE_TOLERANCE_M of width_m (the schedule's type width)."""
@@ -66,6 +71,10 @@ class Specs(BaseModel):
     footing_width_m: float | None = Field(None, gt=0, le=3)
     footing_thickness_m: float | None = Field(None, gt=0, le=1)
     footing_concrete_class: str | None = None
+    column_concrete_class: str | None = None
+    column_main_bars: int | None = Field(None, ge=4, le=24)
+    column_main_bar_mm: int | None = None  # needs a REBAR<mm> item in factors.toml
+    column_tie_spacing_m: float | None = Field(None, ge=0.05, le=0.50)
 
 
 class Markups(BaseModel):
@@ -83,6 +92,8 @@ class Settings(BaseModel):
     wall_height_m: float = Field(3.0, gt=0, le=20)
     wall_layers: list[WallLayer] = []
     opening_layers: list[OpeningLayer] = []
+    column_layers: list[ColumnLayer] = []
+    column_height_m: float | None = Field(None, gt=0, le=20)  # None: wall_height_m
     openings_break_walls: bool = True
     door_height_m: float = Field(2.1, gt=0, le=10)
     window_height_m: float = Field(1.2, gt=0, le=10)
@@ -97,7 +108,7 @@ class Settings(BaseModel):
     @model_validator(mode="after")
     def one_role_per_layer(self):
         # A layer listed twice would be counted twice; the UI never sends that, the API must refuse it.
-        names = [sel.layer for sel in [*self.wall_layers, *self.opening_layers]]
+        names = [sel.layer for sel in [*self.wall_layers, *self.opening_layers, *self.column_layers]]
         if repeated := sorted({n for n in names if names.count(n) > 1}):
             raise ValueError(f"each layer can have only one role; repeated: {', '.join(repeated)}")
         return self

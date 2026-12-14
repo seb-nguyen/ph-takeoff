@@ -135,6 +135,25 @@ thickness_m = 0.20          # [Practice] VERIFY with the structural plans.
 concrete_class = "A"        # [Practice] Class A (1:2:4) for footings. VERIFY
 
 # -----------------------------------------------------------------------------
+# Reinforced concrete columns (only for layers given the column role)
+# -----------------------------------------------------------------------------
+# Per column: concrete = section area x height (pi/4 x d^2 when round); main
+# bars = main_bars pieces of (height + splice_m); ties = floor(height /
+# tie_spacing_m) + 1 pieces of (perimeter inside the cover + 2 hooks), in 10 mm
+# bar. Bars are bought by cutting list: whole pieces per rebar.bar_length_m
+# bar, offcuts not reused, so no separate waste allowance.
+[columns]
+concrete_class = "A"        # [Practice] Class A (1:2:4) for columns. VERIFY with the structural plans.
+main_bars = 4               # [Practice] 4 vertical bars in a typical 1-2 storey residential column. VERIFY: the structural plans give the real count.
+main_bar_mm = 16            # [Practice] 16 mm main bars. VERIFY with the structural plans. Must have a REBAR<mm> item below.
+tie_spacing_m = 0.15        # [Practice] 10 mm ties @ 150 mm. VERIFY (ties are often closer near the column ends).
+cover_m = 0.04              # [NSCP] 40 mm clear cover for columns.
+splice_m = 0.60             # [Practice] Added to each main bar for its lap splice / anchorage, about 40 bar diameters for 16 mm. VERIFY
+hook_m = 0.075              # [Practice] Each of a tie's two 135-degree hooks.
+min_size_m = 0.10           # [Practice] Shapes on a column layer smaller or larger than these are not columns (tags, grid bubbles, outlines).
+max_size_m = 1.50
+
+# -----------------------------------------------------------------------------
 # Openings
 # -----------------------------------------------------------------------------
 [openings]
@@ -187,3 +206,18 @@ price = 1700.00
 description = "10 mm deformed bar, 6.0 m"
 unit = "pcs"
 price = 210.00
+
+[items.REBAR12]
+description = "12 mm deformed bar, 6.0 m"
+unit = "pcs"
+price = 310.00
+
+[items.REBAR16]
+description = "16 mm deformed bar, 6.0 m"
+unit = "pcs"
+price = 550.00
+
+[items.REBAR20]
+description = "20 mm deformed bar, 6.0 m"
+unit = "pcs"
+price = 860.00

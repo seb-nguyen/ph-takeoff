@@ -21,6 +21,10 @@ SPEC_KEYS = {
     "footing_width_m": ("footing", "width_m"),
     "footing_thickness_m": ("footing", "thickness_m"),
     "footing_concrete_class": ("footing", "concrete_class"),
+    "column_concrete_class": ("columns", "concrete_class"),
+    "column_main_bars": ("columns", "main_bars"),
+    "column_main_bar_mm": ("columns", "main_bar_mm"),
+    "column_tie_spacing_m": ("columns", "tie_spacing_m"),
 }
 
 
@@ -36,8 +40,8 @@ def current_specs(factors: dict) -> dict:
 
 def with_overrides(factors: dict, settings: Settings) -> dict:
     """A copy of the factors with the request's specs and markups applied.
-    Raises ValueError for a mortar/concrete class or rebar spacing that
-    factors.toml doesn't have."""
+    Raises ValueError for a mortar/concrete class, rebar spacing or column bar
+    size that factors.toml doesn't have."""
     f = copy.deepcopy(factors)
     for field, value in settings.specs.model_dump(exclude_none=True).items():
         section, key = SPEC_KEYS[field]
@@ -45,6 +49,8 @@ def with_overrides(factors: dict, settings: Settings) -> dict:
     _check(f["chb"]["laying_mortar_class"], f["mortar"]["classes"], "mortar class")
     _check(f["plaster"]["mortar_class"], f["mortar"]["classes"], "mortar class")
     _check(f["footing"]["concrete_class"], f["concrete"]["classes"], "concrete class")
+    _check(f["columns"]["concrete_class"], f["concrete"]["classes"], "concrete class")
+    _check(f"REBAR{f['columns']['main_bar_mm']}", f["items"], "column bar item")
     r = f["rebar"]
     # A spacing picks its row of Fajardo Table 2-4. Only when one is set: tests
     # and hand-tuned files may change the m/m2 values directly.

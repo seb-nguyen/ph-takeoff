@@ -34,7 +34,8 @@ export default function Results({
 }) {
   const [splitHover, setSplitHover] = useState(null) // the part of the cost bar under the pointer
   // `?? []`: the frontend and API deploy separately, so tolerate an API a version behind.
-  const { walls, openings, bom, materials, warnings, opening_types: openingTypes = [] } = estimate
+  const { walls, openings, bom, materials, warnings, opening_types: openingTypes = [], column_types: columnTypes = [] } =
+    estimate
   const amountOf = (line) => lineAmount(line.quantity, unitPrices[line.code] ?? line.unit_price)
   const grandTotal = bom.reduce((sum, line) => sum + amountOf(line), 0)
   // A plain loop rather than Object.groupBy, which Safari before 17.4 lacks.
@@ -178,6 +179,59 @@ export default function Results({
                   </tr>
                 ))}
               </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {columnTypes.length > 0 && (
+        <section className={card} aria-busy={stale}>
+          <h2>Column schedule</h2>
+          <p className="muted">
+            Columns of the same shape and size are one type. Bars and ties follow the Columns specs; check them against
+            the structural plans. Point at a row to find its columns on the plan.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Mark</th>
+                  <th scope="col">Size (mm)</th>
+                  <th scope="col" className="num">Height (m)</th>
+                  <th scope="col" className="num">Qty</th>
+                  <th scope="col" className="num">Concrete (m³)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {columnTypes.map((type) => (
+                  <tr
+                    key={type.mark}
+                    className="schedule-row"
+                    tabIndex={0}
+                    onPointerEnter={() => onHoverMark(type.mark)}
+                    onPointerLeave={() => onHoverMark(null)}
+                    onFocus={() => onHoverMark(type.mark)}
+                    onBlur={() => onHoverMark(null)}
+                  >
+                    <th scope="row" className="mark role-column">
+                      {type.mark}
+                    </th>
+                    <td>{columnSize(type)}</td>
+                    <td className="num">{metres(type.height_m)}</td>
+                    <td className="num">{type.count}</td>
+                    <td className="num">{qty3(type.volume_m3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={3}>
+                    Total
+                  </th>
+                  <td className="num">{columnTypes.reduce((n, t) => n + t.count, 0)}</td>
+                  <td className="num">{qty3(columnTypes.reduce((v, t) => v + t.volume_m3, 0))}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
@@ -389,3 +443,11 @@ function MarkupRows({ row, cost, children }) {
     </>
   )
 }
+
+// 250 × 250, or ⌀ 300 for a round column; sides to the nearest 5 mm, as columns are specified.
+function columnSize(c) {
+  const mm = (m) => Math.round((m * 1000) / 5) * 5
+  return c.shape === 'round' ? `⌀ ${mm(c.width_m)}` : `${mm(c.width_m)} × ${mm(c.depth_m)}`
+}
+
+const qty3 = (n) => n.toLocaleString('en-PH', { minimumFractionDigits: 3, maximumFractionDigits: 3 })

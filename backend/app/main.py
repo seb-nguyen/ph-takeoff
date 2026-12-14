@@ -75,6 +75,7 @@ def defaults():
             "concrete_classes": [{"code": c, "mix": m["mix"]} for c, m in FACTORS["concrete"]["classes"].items()],
             "rebar_vertical_spacings": list(FACTORS["rebar"]["vertical_options"]),
             "rebar_horizontal_every": list(FACTORS["rebar"]["horizontal_options"]),
+            "column_bar_sizes": sorted(int(code[5:]) for code in FACTORS["items"] if re.fullmatch(r"REBAR\d+", code)),
         },
     }
 
@@ -135,6 +136,9 @@ def estimate(file: UploadFile, settings: str = Form(...)):
         ],
         "opening_types": [{k: _round3(v) for k, v in asdict(t).items()} for t in takeoff.opening_types],
         "detected_wall_modes": takeoff.detected_wall_modes,
+        "columns": [{**{k: _round3(v) for k, v in asdict(c).items()}, "center": [_round3(v) for v in c.center],
+                     "volume_m3": _round3(c.volume_m3)} for c in takeoff.columns],
+        "column_types": [{k: _round3(v) for k, v in asdict(t).items()} for t in takeoff.column_types],
         "bom": [asdict(line) for line in lines],
         "materials": [{k: v for k, v in asdict(m).items() if k != "section"} for m in summarize(lines)],
         "totals": {

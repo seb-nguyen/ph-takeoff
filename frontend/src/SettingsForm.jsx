@@ -9,7 +9,7 @@ const UNITS = [
 
 // The Settings fields a user sets by hand (layers and prices are set
 // elsewhere). Field names match API_CONTRACT.md section 2.
-export default function SettingsForm({ settings: s, onChange }) {
+export default function SettingsForm({ settings: s, hasColumns, onChange }) {
   // An emptied number field stays '' rather than snapping to 0 while the
   // user retypes; if it is sent that way, the server's message says why.
   const number = (key) => (e) => onChange(key, e.target.value === '' ? '' : Number(e.target.value))
@@ -34,6 +34,20 @@ export default function SettingsForm({ settings: s, onChange }) {
         Wall height (m)
         <input type="number" min="0.1" max="20" step="0.1" value={s.wall_height_m} onChange={number('wall_height_m')} />
       </label>
+      {hasColumns && 'column_height_m' in s && (
+        <label>
+          Column height (m)
+          <input
+            type="number"
+            min="0.1"
+            max="20"
+            step="0.1"
+            placeholder={`${s.wall_height_m} (wall height)`}
+            value={s.column_height_m ?? ''}
+            onChange={(e) => onChange('column_height_m', e.target.value === '' ? null : Number(e.target.value))}
+          />
+        </label>
+      )}
       <label className="full">
         Wall drawing style
         <select value={s.wall_mode} onChange={(e) => onChange('wall_mode', e.target.value)}>

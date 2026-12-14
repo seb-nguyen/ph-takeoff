@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 
+import ezdxf
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
@@ -59,7 +60,8 @@ def test_defaults():
     assert body["settings"]["wall_height_m"] == 3.0
     f = load_factors()
     # items in factors.toml file order, with their default prices
-    assert [i["code"] for i in body["items"]] == ["CHB4", "CHB6", "CEMENT", "SAND", "GRAVEL", "REBAR10"]
+    assert [i["code"] for i in body["items"]] == ["CHB4", "CHB6", "CEMENT", "SAND", "GRAVEL", "REBAR10",
+                                                   "REBAR12", "REBAR16", "REBAR20"]
     for item in body["items"]:
         source = f["items"][item["code"]]
         assert item == {"code": item["code"], "description": source["description"],
@@ -383,3 +385,42 @@ def test_type_heights_and_layer_options_round_trip():
     wb = openpyxl.load_workbook(io.BytesIO(post("/api/export", settings).content))
     rows = list(wb["Door & Window Schedule"].iter_rows(min_row=4, max_row=5, values_only=True))
     assert rows == [("D1", "Door", 0.9, 2.1, 1, 1.89), ("W1", "Window", 1.2, 0.6, 1, 0.72)]
+
+
+# --- reinforced concrete columns ----------------------------------------------------------------
+def column_drawing() -> bytes:
+    """Two 250 x 250 columns and a 300 x 400 one on layer COL, in metres."""
+    doc = ezdxf.new()
+    doc.header["$INSUNITS"] = 6
+    for x0, y0, w, d in ((0, 0, 0.25, 0.25), (5, 0, 0.25, 0.25), (0, 4, 0.30, 0.40)):
+        doc.modelspace().add_lwpolyline([(x0, y0), (x0 + w, y0), (x0 + w, y0 + d), (x0, y0 + d)], close=True,
+                                        dxfattribs={"layer": "COL"})
+    stream = io.StringIO()
+    doc.write(stream)
+    return stream.getvalue().encode()
+
+
+def test_estimate_has_columns_and_their_schedule():
+    r = post("/api/estimate", {"column_layers": [{"layer": "COL"}], "column_height_m": 2.8},
+             data=column_drawing(), filename="cols.dxf")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [(t["mark"], t["count"], t["width_m"], t["depth_m"]) for t in body["column_types"]] == [
+        ("C1", 1, 0.4, 0.3), ("C2", 2, 0.25, 0.25)]
+    assert body["column_types"][0]["volume_m3"] == 0.336  # 0.4 x 0.3 x 2.8
+    first = next(c for c in body["columns"] if c["mark"] == "C1")
+    assert (first["center"], first["angle_deg"], first["height_m"]) == ([0.15, 4.2], 90, 2.8)
+    assert {line["section"] for line in body["bom"]} == {"Columns (RC)"}
+
+
+def test_defaults_list_the_column_bar_sizes():
+    assert client.get("/api/defaults").json()["spec_options"]["column_bar_sizes"] == [10, 12, 16, 20]
+
+
+def test_export_has_the_column_schedule():
+    r = post("/api/export", {"column_layers": [{"layer": "COL"}]}, data=column_drawing(), filename="cols.dxf")
+    ws = openpyxl.load_workbook(io.BytesIO(r.content))["Takeoff"]
+    rows = [[c.value for c in row] for row in ws.iter_rows()]
+    start = next(i for i, row in enumerate(rows) if row[0] == "Columns (RC)")
+    assert rows[start + 2][:6] == ["C1", "Rectangular", 0.4, 0.3, 3.0, 1]
+    assert rows[start + 4][0] == "TOTAL"

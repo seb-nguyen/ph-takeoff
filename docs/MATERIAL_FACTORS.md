@@ -119,6 +119,29 @@ app.
 | `footing.thickness_m` | 0.20 | m | Footing thickness. | [Practice] | **Yes**: check the structural plans |
 | `footing.concrete_class` | `"A"` | concrete class | Class A (1:2:4) concrete for footings. | [Practice] | **Yes** |
 
+### Reinforced concrete columns
+
+Only for layers given the **Column (RC)** role. The structural plans' column
+schedule is the real source for every value here; the defaults are a
+typical 1–2 storey residence. Concrete class, number and size of main bars
+and tie spacing can be set per project in the app's Specs.
+
+| Key | Value | Unit | What it is | Source | VERIFY |
+|-----|-------|------|------------|--------|--------|
+| `columns.concrete_class` | `"A"` | concrete class | Class A (1:2:4) concrete for columns. | [Practice] | **Yes** |
+| `columns.main_bars` | 4 | bars | Vertical bars per column. | [Practice] | **Yes**: from the column schedule |
+| `columns.main_bar_mm` | 16 | mm | Main bar size; needs a `REBAR<mm>` item. | [Practice] | **Yes** |
+| `columns.tie_spacing_m` | 0.15 | m | 10 mm ties along the column. Ties are often closer near the ends, which this doesn't model. | [Practice] | **Yes** |
+| `columns.cover_m` | 0.04 | m | Clear concrete cover to the ties. | [NSCP] | No |
+| `columns.splice_m` | 0.60 | m | Added to each main bar for its lap splice or anchorage (about 40 bar diameters for 16 mm). | [Practice] | **Yes** |
+| `columns.hook_m` | 0.075 | m | Each of a tie's two 135° hooks. | [Practice] | No |
+| `columns.min_size_m` / `max_size_m` | 0.10 / 1.50 | m | Shapes on a column layer outside this range are not columns (tags, grid bubbles, outlines). | [Practice] | No |
+
+Bars are counted by **cutting list**, the way they are bought: as many whole
+pieces as fit in one `rebar.bar_length_m` bar, the offcut unused. A 3.6 m
+main bar takes a whole 6.0 m bar; seven 0.83 m ties fit in one. So there is
+no separate waste allowance for columns.
+
 ### Openings
 
 | Key | Value | Unit | What it is | Source | VERIFY |
@@ -142,6 +165,9 @@ the app, and the browser remembers your prices.
 | `SAND` | Washed sand | m3 | 1,500.00 | **Yes** |
 | `GRAVEL` | Crushed gravel, 3/4" | m3 | 1,700.00 | **Yes** |
 | `REBAR10` | 10 mm deformed bar, 6.0 m | pcs | 210.00 | **Yes** |
+| `REBAR12` | 12 mm deformed bar, 6.0 m | pcs | 310.00 | **Yes** |
+| `REBAR16` | 16 mm deformed bar, 6.0 m | pcs | 550.00 | **Yes** |
+| `REBAR20` | 20 mm deformed bar, 6.0 m | pcs | 860.00 | **Yes** |
 
 ## How the factors are used
 
@@ -160,9 +186,14 @@ along the wall centerline with door and window widths included.
 | IV. Wall footing | `CEMENT` | `V × cement_bags_per_m3` of the footing concrete class, with `V = L × footing.width_m × footing.thickness_m` |
 | | `SAND` | `V × sand_m3_per_m3` |
 | | `GRAVEL` | `V × gravel_m3_per_m3` |
+| V. Columns (RC) | `CEMENT`, `SAND`, `GRAVEL` | as for the footing, of the column concrete class, with `V = Σ section × H` (`π/4 × d²` for a round column) |
+| | `REBAR<main_bar_mm>` | cutting list: `main_bars` pieces of `H + splice_m` per column |
+| | `REBAR10` | cutting list: `floor(H / tie_spacing_m) + 1` ties per column, each `2 × (w + d − 4 × cover_m) + 2 × hook_m` (`π × (d − 2 × cover_m) + 2 × hook_m` round) |
 
 Plastering is skipped when the number of plastered faces is 0. The footing is
-skipped when it is turned off. Lines with a quantity of 0 are left out.
+skipped when it is turned off, and the columns when no layer has the Column
+role. Lines with a quantity of 0 are left out. Column ties and wall bars are
+both `REBAR10`, so the materials summary adds them up.
 
 The footing uses the **gross** length, so it runs under door openings too.
 Rebar, plaster and blocks use the **net** area, so door and window openings

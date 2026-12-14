@@ -107,6 +107,7 @@ SAND 3.27 + 1.24 + 0.84 = 5.35 m3 (8,025.00); REBAR10 27 pcs; GRAVEL 1.68 m3.
 | Wall style | double line, lines stop at the openings |
 | Walls | `A-WALL-EXT`: exterior, 150 mm, pick **6" CHB**. `A-WALL-INT`: interior, 100 mm, pick **4" CHB** |
 | Openings | `A-DOOR`: 5 door blocks. `A-WINDOW`: 7 windows, each a rectangle + glass line |
+| Columns | `S-COLS`: 10 RC columns, each an outline + solid HATCH. The app guesses **Column**; set it to Ignore to match the wall-only numbers below |
 | Noise (ignore) | `A-GRID` (grid lines crossing the walls + bubbles), `A-FURN` (beds, sofa, dining set, counter, WC as ELLIPSE, plant as SPLINE), `A-ANNO-TEXT`, `A-ANNO-DIMS`, `A-FLOR-PATT` (HATCH) |
 
 Geometry: exterior wall centreline 10.00 x 8.00 m, outer corner at (0, 0),
@@ -136,7 +137,8 @@ exterior inner face is not trimmed at those T-junctions.
 | WW1 bedroom 1 | west | y 5.80 to 7.00 | 1.20 |
 
 Layers with geometry: `A-DOOR` (10 = 5 leaves + 5 arcs), `A-FURN` (13),
-`A-GRID` (14), `A-WALL-EXT` (18), `A-WALL-INT` (12), `A-WINDOW` (14).
+`A-GRID` (14), `A-WALL-EXT` (18), `A-WALL-INT` (12), `A-WINDOW` (14),
+`S-COLS` (10; the hatches are not geometry).
 
 **Takeoff, `A-WALL-EXT` (6")**
 
@@ -206,6 +208,26 @@ its distance:
 Materials summary: CHB4 589; CHB6 1247; CEMENT 120 + 54 + 57 = 231 bags
 (61,215.00); SAND 9.97 + 4.48 + 3.16 = 17.61 m3 (26,415.00); REBAR10 97;
 GRAVEL 6.31 m3.
+
+**Columns** (`S-COLS` set to Column; column height = wall height 3.0 m;
+`[columns]` defaults: Class A, 4-16 mm main bars + 0.60 m splice, 10 mm ties
+@ 0.15 m, 40 mm cover, 75 mm hooks; bars by cutting list from 6.0 m bars)
+
+| Mark | Size | Qty | Where | Concrete |
+|---|---|---|---|---|
+| C1 | 250 x 250 | 8 | 4 corners; W and E walls at y = 4.60; N wall at x = 4.00 and 5.60 (flush with the outer face) | 8 x 0.0625 x 3.0 = 1.50 m3 |
+| C2 | 200 x 200 | 2 | interior T-junctions at (4.00, 4.60) and (5.60, 4.60) | 2 x 0.04 x 3.0 = 0.24 m3 |
+
+| Section | Code | Working | Qty | Amount (PHP) |
+|---|---|---|---|---|
+| Columns (RC) | CEMENT | V = 1.74 m3; x 9 = 15.66 | 16 bags | 16 x 265 = 4,240.00 |
+| Columns (RC) | SAND | 1.74 x 0.5 = 0.87 | 0.87 m3 | 0.87 x 1500 = 1,305.00 |
+| Columns (RC) | GRAVEL | 1.74 x 1.0 | 1.74 m3 | 1.74 x 1700 = 2,958.00 |
+| Columns (RC) | REBAR16 | 10 columns x 4 = 40 bars of 3.0 + 0.6 = 3.6 m, one per 6.0 m bar | 40 pcs | 40 x 550 = 22,000.00 |
+| Columns (RC) | REBAR10 | ties: 3.0 / 0.15 + 1 = 21 per column. C1: 2 x (0.17 + 0.17) + 0.15 = 0.83 m, 7 per bar, 168 ties = 24 bars. C2: 2 x (0.12 + 0.12) + 0.15 = 0.63 m, 9 per bar, 42 ties = 4.67 -> 5 bars | 29 pcs | 29 x 210 = 6,090.00 |
+| | | | **Columns total** | **36,593.00** |
+
+With the columns, the grand total is 155,585.00 + 36,593.00 = **192,178.00**.
 
 ---
 

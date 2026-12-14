@@ -73,7 +73,38 @@ def compute_bom(takeoff: Takeoff, settings: Settings, factors: dict) -> list[Bom
         ft = f["footing"]
         add_mix("Wall footing", length * ft["width_m"] * ft["thickness_m"],
                 f["concrete"]["classes"][ft["concrete_class"]])
+
+    # V. Reinforced concrete columns (columns.*): concrete, main bars and ties,
+    # the bars by cutting list: whole pieces cut from each commercial bar.
+    if takeoff.columns:
+        c, bar_m = f["columns"], f["rebar"]["bar_length_m"]
+        section = "Columns (RC)"
+        add_mix(section, sum(col.volume_m3 for col in takeoff.columns),
+                f["concrete"]["classes"][c["concrete_class"]])
+        main_cut = takeoff.columns[0].height_m + c["splice_m"]  # all columns share one height
+        add(section, f"REBAR{c['main_bar_mm']}", _bars(main_cut, c["main_bars"] * len(takeoff.columns), bar_m))
+        ties: dict[float, int] = {}  # tie length -> how many
+        for col in takeoff.columns:
+            cut = round(tie_length_m(col, c), 4)
+            ties[cut] = ties.get(cut, 0) + math.floor(col.height_m / c["tie_spacing_m"] + EPS) + 1
+        add(section, "REBAR10", sum(_bars(cut, n, bar_m) for cut, n in ties.items()))
     return lines
+
+
+def tie_length_m(col, c: dict) -> float:
+    """One tie: the column's perimeter inside the cover, plus two hooks."""
+    w, d = col.width_m - 2 * c["cover_m"], col.depth_m - 2 * c["cover_m"]
+    around = math.pi * w if col.shape == "round" else 2 * (w + d)
+    return around + 2 * c["hook_m"]
+
+
+def _bars(cut_m: float, count: int, bar_m: float) -> float:
+    """Commercial bars needed for `count` pieces of cut_m: as many whole pieces
+    as fit in each bar, the offcut left over. A piece longer than a bar is
+    spliced from several, counted by length."""
+    if cut_m <= bar_m + EPS:
+        return math.ceil(count / math.floor(bar_m / cut_m + EPS) - EPS)
+    return count * cut_m / bar_m
 
 
 def summarize(lines: list[BomLine]) -> list[BomLine]:

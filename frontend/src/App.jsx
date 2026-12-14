@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api.js'
 import LayerTable from './LayerTable.jsx'
 import PlanPreview from './PlanPreview.jsx'
@@ -246,6 +246,14 @@ export default function App() {
   }
 
   const shownEstimate = hasWalls ? estimate?.result : null
+  // What the plan marks: each detected opening and column, with its schedule mark.
+  const markers = useMemo(
+    () => [
+      ...(shownEstimate?.openings ?? []),
+      ...(shownEstimate?.columns ?? []).map((c) => ({ kind: 'column', center: c.center, mark: c.mark })),
+    ],
+    [shownEstimate],
+  )
   const stale = estimate?.key !== estimateKey
 
   return (
@@ -364,7 +372,11 @@ export default function App() {
 
               <section className="card">
                 <h2>3. Settings</h2>
-                <SettingsForm settings={settings} onChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))} />
+                <SettingsForm
+                  settings={settings}
+                  hasColumns={Boolean(layers?.column_layers.length)}
+                  onChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))}
+                />
               </section>
 
               {defaults.specs && (
@@ -375,6 +387,7 @@ export default function App() {
                     options={defaults.spec_options}
                     overrides={specs}
                     settings={settings}
+                    hasColumns={Boolean(layers?.column_layers.length)}
                     onChange={(key, value) => setSpecs((s) => withChange(s, key, value, defaults.specs[key]))}
                     onReset={() => setSpecs({})}
                   />
@@ -401,7 +414,7 @@ export default function App() {
                   <PlanPreview
                     plan={plan}
                     roles={roles}
-                    openings={shownEstimate?.openings}
+                    openings={markers}
                     highlight={hoveredMark}
                     region={settings.region}
                     onRegionChange={setRegion}

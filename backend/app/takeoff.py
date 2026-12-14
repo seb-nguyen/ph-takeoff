@@ -45,6 +45,39 @@ class OpeningType:
 
 
 @dataclass
+class Column:
+    """A reinforced concrete column: one shape on a column layer."""
+    layer: str
+    shape: str  # "rect" | "round"
+    width_m: float  # the longer side; a round column's diameter
+    depth_m: float  # the shorter side; equal to width_m when round
+    center: Point
+    angle_deg: float  # direction of its width, from the drawing's x axis (0 when round)
+    height_m: float
+    mark: str | None = None  # its type in the column schedule: C1, C2...
+
+    @property
+    def section_m2(self) -> float:
+        return math.pi / 4 * self.width_m ** 2 if self.shape == "round" else self.width_m * self.depth_m
+
+    @property
+    def volume_m3(self) -> float:
+        return self.section_m2 * self.height_m
+
+
+@dataclass
+class ColumnType:
+    """One row of the column schedule."""
+    mark: str
+    shape: str
+    width_m: float  # mean of its columns
+    depth_m: float
+    height_m: float
+    count: int
+    volume_m3: float  # all its columns together
+
+
+@dataclass
 class WallResult:
     layer: str
     chb_size: str
@@ -66,6 +99,8 @@ class Takeoff:
     opening_types: list[OpeningType] = field(default_factory=list)
     # Wall layer -> the drawing style its geometry shows ("double_line" | "centerline"), None if unclear.
     detected_wall_modes: dict[str, str | None] = field(default_factory=dict)
+    columns: list[Column] = field(default_factory=list)
+    column_types: list[ColumnType] = field(default_factory=list)
 
 
 def polyline_length(p: Polyline) -> float:
@@ -128,7 +163,7 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
 
     warnings = [
         f"Layer '{sel.layer}' was not found {'inside the selected area' if settings.region else 'in the drawing'}."
-        for sel in [*settings.wall_layers, *settings.opening_layers]
+        for sel in [*settings.wall_layers, *settings.opening_layers, *settings.column_layers]
         if sel.layer not in by_layer
     ]
     if settings.region and settings.wall_layers and not any(sel.layer in by_layer for sel in settings.wall_layers):
@@ -208,7 +243,95 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             sel.layer, sel.chb_size, drawn, gross_length, height,
             gross_area, openings_area, max(gross_area - openings_area, 0.0), sel.footing, mode_of[sel.layer],
         ))
-    return Takeoff(walls, openings, warnings, opening_schedule(openings), detected)
+    columns = []
+    column_height = settings.column_height_m or settings.wall_height_m
+    for sel in settings.column_layers:
+        found, skipped = find_columns(by_layer.get(sel.layer, []), factors["columns"])
+        columns += [Column(sel.layer, *shape, column_height) for shape in found]
+        if skipped:
+            c = factors["columns"]
+            warnings.append(f"Layer '{sel.layer}': {skipped} shape{'s' if skipped > 1 else ''} not counted as "
+                            f"column{'s' if skipped > 1 else ''} (under {c['min_size_m']:.2f} m or over "
+                            f"{c['max_size_m']:.2f} m across).")
+    return Takeoff(walls, openings, warnings, opening_schedule(openings), detected,
+                   columns, column_schedule(columns))
+
+
+def find_columns(polylines: list[Polyline], c: dict) -> tuple[list[tuple], int]:
+    """The columns on a column layer: shapes that touch (a column's outline and
+    its hatch or cross lines) are one column. Each is measured in its own
+    direction (the box of least area over its segments' directions), so a
+    column turned on the plan keeps its size; a round one is a near-square
+    whose outline fills about pi/4 of its box. Returns (shape, width, depth,
+    centre, angle) per column, and how many shapes were too small or too
+    large to be columns (tags, grid bubbles, outlines). Lines longer than
+    max_size_m (grid lines on the layer) are dropped before grouping, so they
+    can't join columns into one."""
+    lo, hi = c["min_size_m"], c["max_size_m"]
+    small_enough = [p for p in polylines if max(_extent(p.points)) <= hi + 1e-9]
+    skipped = len(polylines) - len(small_enough)
+    found = []
+    for points in _clusters(small_enough, 0.005):
+        segs = [s for s in zip(points, points[1:]) if math.dist(*s) > 1e-6]
+        best = None
+        for a, b in segs[:200] or [((0, 0), (1, 0))]:
+            angle = math.atan2(b[1] - a[1], b[0] - a[0])
+            ux, uy = math.cos(angle), math.sin(angle)
+            us = [x * ux + y * uy for x, y in points]
+            vs = [-x * uy + y * ux for x, y in points]
+            box = (max(us) - min(us), max(vs) - min(vs))
+            if best is None or box[0] * box[1] < best[0] * best[1] - 1e-9:
+                mid_u, mid_v = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+                best = (*box, angle, (mid_u * ux - mid_v * uy, mid_u * uy + mid_v * ux))
+        w, d, angle, center = best
+        if w < d:
+            w, d, angle = d, w, angle + math.pi / 2
+        if d < lo - 1e-9:
+            skipped += 1
+            continue
+        outline = max((p for p in small_enough if p.closed and set(p.points) <= set(points)),
+                      key=lambda p: abs(_area(p.points)), default=None)
+        round_ = (outline is not None and w - d <= 0.05 * w
+                  and 0.70 <= abs(_area(outline.points)) / (w * d) <= 0.85)
+        if round_:
+            found.append(("round", w, w, center, 0.0))
+        else:
+            deg = math.degrees(angle) % 180
+            found.append(("rect", w, d, center, 0.0 if math.isclose(deg, 180, abs_tol=1e-6) else round(deg, 3)))
+    return found, skipped
+
+
+def column_schedule(columns: list[Column]) -> list[ColumnType]:
+    """The column schedule: columns of one shape whose sides are within
+    TYPE_TOLERANCE_M of the largest in their group are one type. Marks run
+    C1, C2... largest first. Sets each column's mark."""
+    groups: list[list[Column]] = []
+    for col in sorted(columns, key=lambda c: (-c.section_m2, -c.width_m)):
+        group = next((g for g in groups if g[0].shape == col.shape
+                      and g[0].width_m - col.width_m <= TYPE_TOLERANCE_M + 1e-9
+                      and abs(g[0].depth_m - col.depth_m) <= TYPE_TOLERANCE_M + 1e-9), None)
+        if group:
+            group.append(col)
+        else:
+            groups.append([col])
+    types = []
+    for n, group in enumerate(groups, start=1):
+        for col in group:
+            col.mark = f"C{n}"
+        types.append(ColumnType(f"C{n}", group[0].shape, sum(c.width_m for c in group) / len(group),
+                                sum(c.depth_m for c in group) / len(group), group[0].height_m,
+                                len(group), sum(c.volume_m3 for c in group)))
+    return types
+
+
+def _extent(points: list[Point]) -> tuple[float, float]:
+    x0, y0, x1, y1 = _bbox(points)
+    return x1 - x0, y1 - y0
+
+
+def _area(points: list[Point]) -> float:
+    """Signed area of a closed outline (shoelace)."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2
 
 
 MODE_WORDS = {"double_line": "with both faces (double line)", "centerline": "as centerlines"}

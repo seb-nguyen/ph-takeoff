@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { metres } from './format.js'
 
-const COLORS = { wall4: 0x94a3b8, wall6: 0x0e7490, door: 0xd97706, window: 0x2563eb }
+const COLORS = { wall4: 0x94a3b8, wall6: 0x0e7490, door: 0xd97706, window: 0x2563eb, column: 0x7c3aed }
 const SIZE_OF_ROLE = { wall4: '4in', wall6: '6in' }
 
 // The plan raised to wall height: every line on a wall layer becomes a wall
@@ -148,6 +148,20 @@ export default function Plan3D({ plan, roles, estimate, settings, wallLayers }) 
       block(bottom, top, pane, 0.03, { type: 'opening', opening: o })
     }
 
+    // Columns: solid boxes (cylinders when round), as tall as the takeoff counted them.
+    for (const c of estimate?.columns ?? []) {
+      const [x, z] = at(...c.center)
+      const geom =
+        c.shape === 'round'
+          ? new THREE.CylinderGeometry(c.width_m / 2, c.width_m / 2, c.height_m, 24)
+          : new THREE.BoxGeometry(c.width_m, c.height_m, c.depth_m)
+      const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: COLORS.column }))
+      mesh.position.set(x, c.height_m / 2, z)
+      mesh.rotation.y = (c.angle_deg * Math.PI) / 180
+      mesh.userData.pick = { type: 'column', column: c }
+      content.add(mesh)
+    }
+
     // 1 m grid under the plan, for scale.
     const size = Math.max(max_x - min_x, max_y - min_y, 1)
     const cells = Math.ceil(size) + 2
@@ -173,7 +187,8 @@ export default function Plan3D({ plan, roles, estimate, settings, wallLayers }) 
         <span><i className="swatch" style={{ '--c': '#0e7490' }} />6" CHB wall</span>
         <span><i className="swatch role-door" />Door</span>
         <span><i className="swatch role-window" />Window</span>
-        <span className="muted">Drag to orbit, scroll to zoom, click a wall or opening. Grid: 1 m.</span>
+        {estimate?.columns?.length > 0 && <span><i className="swatch role-column" />Column</span>}
+        <span className="muted">Drag to orbit, scroll to zoom, click a wall, opening or column. Grid: 1 m.</span>
       </figcaption>
       <Picked pick={picked} walls={estimate?.walls ?? []} />
     </figure>
@@ -194,6 +209,16 @@ function Picked({ pick, walls }) {
       </p>
     )
   }
+  if (pick.type === 'column') {
+    const c = pick.column
+    const size = c.shape === 'round' ? `⌀ ${mm(c.width_m)}` : `${mm(c.width_m)} × ${mm(c.depth_m)}`
+    return (
+      <p className="picked">
+        <strong>Column {c.mark}</strong> on {c.layer}: {size} mm × {metres(c.height_m)} m high ={' '}
+        <strong>{c.volume_m3.toFixed(3)} m³</strong> of concrete.
+      </p>
+    )
+  }
   const w = walls.find((x) => x.layer === pick.layer)
   if (!w) return <p className="picked"><strong>{pick.layer}</strong>: calculating…</p>
   return (
@@ -204,6 +229,8 @@ function Picked({ pick, walls }) {
     </p>
   )
 }
+
+const mm = (m) => Math.round(m * 1000)
 
 function wallMaterial(color) {
   return new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide })

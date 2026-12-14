@@ -293,6 +293,7 @@ def bungalow():
         "A-WALL-EXT": (7, CONT), "A-WALL-INT": (9, CONT), "A-DOOR": (3, CONT),
         "A-WINDOW": (4, CONT), "A-FURN": (8, CONT), "A-GRID": (1, CENTER),
         "A-ANNO-TEXT": (2, CONT), "A-ANNO-DIMS": (1, CONT), "A-FLOR-PATT": (8, CONT),
+        "S-COLS": (6, CONT),
     })
     s_wall, e_wall, n_wall, w_wall = TE / 2, LX + TE / 2, LY + TE / 2, TE / 2  # ext centrelines
     ext = [
@@ -328,6 +329,19 @@ def bungalow():
             s.door("A-DOOR", o)
         else:
             s.window("A-WINDOW", o, style="rect")
+
+    # RC columns on S-COLS: 250 x 250 at the 4 corners and where the interior walls meet the
+    # exterior ones, flush with the outer face; 200 x 200 at the 2 interior T-junctions. Each is
+    # an outline with a solid hatch (the hatch is not geometry, as in AutoCAD).
+    C, CI, OX, OY = 250, 200, LX + TE, LY + TE
+    cols = [rect(0, 0, C, C), rect(OX - C, 0, OX, C), rect(OX - C, OY - C, OX, OY), rect(0, OY - C, C, OY),
+            rect(0, Y_HALL - C / 2, C, Y_HALL + C / 2), rect(OX - C, Y_HALL - C / 2, OX, Y_HALL + C / 2),
+            rect(X_TB_W - C / 2, OY - C, X_TB_W + C / 2, OY), rect(X_TB_E - C / 2, OY - C, X_TB_E + C / 2, OY)]
+    cols += [rect(x - CI / 2, Y_HALL - CI / 2, x + CI / 2, Y_HALL + CI / 2) for x in (X_TB_W, X_TB_E)]
+    for outline in cols:
+        s.poly("S-COLS", outline, closed=True)
+        fill = s.msp.add_hatch(color=6, dxfattribs={"layer": "S-COLS"})
+        fill.paths.add_polyline_path([s.p(q) for q in outline], is_closed=True)
 
     # Noise: grid, furniture, fixtures, floor pattern, text, dimensions
     for i, x in enumerate((w_wall, X_TB_W, X_TB_E, e_wall)):

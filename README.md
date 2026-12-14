@@ -51,8 +51,8 @@ Fajardo.
   center of its bounding box is inside). The 3D view and the Excel file
   follow the box.
 - **Layer roles.** Give each layer one role: ignore, wall 4" CHB, wall 6" CHB,
-  door or window. The app pre-selects roles by guessing from common English,
-  Filipino and Spanish layer names (`WALL`/`PADER`, `DOOR`/`PINTO`,
+  column, door or window. The app pre-selects roles by guessing from common English,
+  Filipino and Spanish layer names (`WALL`/`PADER`, `COLUMN`/`HALIGI`, `DOOR`/`PINTO`,
   `WINDOW`/`BINTANA`, and so on). You can change any of them, and the
   browser remembers your choice for that layer name, so the next drawing
   from the same office starts with the right roles.
@@ -78,11 +78,20 @@ Fajardo.
 - **Per-layer walls.** Each wall layer can have its own height (lower
   partitions, a higher firewall) and its own footing switch (interior
   partitions often sit on the slab with no footing).
-- **Bill of materials** in four sections:
+- **Reinforced concrete columns.** Give the column layer the Column role and
+  each column on it is found (an outline, with or without hatch or cross
+  lines; square, rectangular, turned or round), grouped into a column
+  schedule (C1 250 × 250, C2 ⌀ 300…) and costed: concrete, main bars and
+  10 mm ties. The bars are counted by cutting list, as they are bought (a
+  3.6 m main bar takes a whole 6 m bar). Concrete class, bar count and size,
+  and tie spacing are project specs; column height defaults to the wall
+  height. Columns show on the plan with their marks and stand in the 3D view.
+- **Bill of materials** in up to five sections:
   - masonry: 4"/6" CHB, plus cement and sand for laying
   - 10 mm rebar
   - plaster: cement and sand
   - wall footing: cement, sand and gravel
+  - RC columns: cement, sand, gravel, main bars and ties
 - **Project specs in the app.** Set CHB waste, the laying and plaster mortar
   classes, plaster thickness, rebar spacing (vertical @ 0.40/0.60/0.80 m,
   horizontal every 2/3/4 courses, from Fajardo Table 2-4), commercial bar
@@ -105,7 +114,7 @@ Fajardo.
     subtotals, the materials total, and a project cost summary whose rates
     are editable cells
   - **Materials Summary**
-  - **Takeoff**: walls and openings
+  - **Takeoff**: walls, openings and the column schedule
   - **Door & Window Schedule**
   - **Factors**: every factor and setting used, so any estimate can be audited
 - **Transparent factors.** Every number lives in one TOML file with its
@@ -229,7 +238,7 @@ estimate.
 | File | What it exercises |
 |------|-------------------|
 | `simple-room.dxf` | A single room. Small enough to check the numbers by hand. |
-| `bungalow-2br.dxf` | The typical case: a two-bedroom bungalow with exterior and interior walls, doors and windows, drawn double-line. |
+| `bungalow-2br.dxf` | The typical case: a two-bedroom bungalow with exterior and interior walls, doors and windows, drawn double-line, and 10 RC columns (two sizes) on `S-COLS`. |
 | `cabin-meters.dxf` | A harder case. Its layers have Filipino names: `PADER` (wall), `PINTO` (door) and `BINTANA` (window). The role guesser recognizes them. It is drawn in meters with **no units header**, so the app has to guess the units. Its walls are drawn as **centerlines**: the app notices and offers to measure `PADER` as centerlines in one click. |
 
 ## Run locally
@@ -341,9 +350,13 @@ this repository), converted from DWG to DXF:
 
 PH Takeoff is a focused MVP. Know these limits before you trust a number:
 
-- **Materials for CHB walls only.** There is no labor, formwork, tie wire or
-  footing rebar. Columns, beams, slabs, roofing, finishes, and the doors and
-  windows themselves are not estimated.
+- **Materials for CHB walls and RC columns only.** There is no formwork, tie
+  wire, footing rebar or column footings. Beams, slabs, roofing, finishes,
+  and the doors and windows themselves are not estimated. Labor is a
+  percentage of the materials cost, not a measured rate.
+- **Columns don't reduce the wall area.** Walls are measured from their own
+  lines; where wall lines run through a column, its width is counted as CHB
+  too. Column ties are spaced evenly (no closer spacing at the ends).
 - **A plan has no heights.** Door and window heights come from the settings,
   per opening type at most: openings of the same kind within 3 cm in width
   share one height.

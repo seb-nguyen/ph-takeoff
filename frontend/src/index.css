@@ -839,3 +839,5 @@ label.button:focus-within {
   border-color: #f2d38e;
   background: #fff7e6;
 }
+
+.role-column { --c: #7c3aed; --w: 2px; }

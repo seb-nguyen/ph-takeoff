@@ -251,7 +251,7 @@ function PlanPreview({ plan, roles, openings = [], highlight, region, onRegionCh
         {openings.length > 0 && (
           <span>
             <i className="swatch-dot" />
-            Detected opening
+            {openings.some((o) => o.kind === 'column') ? 'Detected opening or column' : 'Detected opening'}
           </span>
         )}
       </figcaption>

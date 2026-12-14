@@ -12,7 +12,7 @@ from pytest import approx
 
 from app.bom import compute_bom, summarize
 from app.dxf_reader import read_dxf
-from app.models import OpeningLayer, Settings, WallLayer
+from app.models import ColumnLayer, OpeningLayer, Settings, WallLayer
 from app.takeoff import compute_takeoff, polyline_length
 
 SAMPLES_DIR = Path(__file__).resolve().parents[2] / "samples"
@@ -49,7 +49,7 @@ CASES = {
     ),
     "bungalow-2br.dxf": dict(
         units=("mm", "header"),
-        layers={"A-DOOR", "A-FURN", "A-GRID", "A-WALL-EXT", "A-WALL-INT", "A-WINDOW"},
+        layers={"A-DOOR", "A-FURN", "A-GRID", "A-WALL-EXT", "A-WALL-INT", "A-WINDOW", "S-COLS"},
         wall_mode="double_line",
         wall_layers=[("A-WALL-EXT", "6in"), ("A-WALL-INT", "4in")],
         opening_layers=[("A-DOOR", "door"), ("A-WINDOW", "window")],
@@ -177,3 +177,16 @@ def test_sample_bom(name, factors):
     materials = {m.code: m.quantity for m in summarize(lines)}
     for code, quantity in case["materials"].items():
         assert materials[code] == approx(quantity, abs=1e-9)
+
+
+def test_bungalow_columns(factors):
+    """samples/README.md, bungalow-2br "Columns": S-COLS set to Column, as the app guesses it."""
+    drawing = read_dxf((SAMPLES_DIR / "bungalow-2br.dxf").read_bytes())
+    settings = Settings(column_layers=[ColumnLayer(layer="S-COLS")])
+    takeoff = compute_takeoff(drawing.polylines, settings, factors)
+    assert [(c.mark, c.width_m, c.depth_m, c.count, c.volume_m3) for c in takeoff.column_types] == [
+        ("C1", approx(0.25), approx(0.25), 8, approx(1.5)), ("C2", approx(0.20), approx(0.20), 2, approx(0.24))]
+    lines = [(ln.code, ln.quantity, ln.amount) for ln in compute_bom(takeoff, settings, factors)]
+    assert lines == [("CEMENT", 16, 4240.0), ("SAND", approx(0.87), approx(1305.0)), ("GRAVEL", approx(1.74), approx(2958.0)),
+                     ("REBAR16", 40, 22000.0), ("REBAR10", 29, 6090.0)]
+    assert round(sum(amount for *_, amount in lines), 2) == 36593.00

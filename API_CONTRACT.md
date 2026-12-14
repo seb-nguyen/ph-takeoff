@@ -40,14 +40,16 @@ Everything the UI needs before a file is uploaded.
     "mortar_classes": [{"code": "A", "mix": "1:2"}],
     "concrete_classes": [{"code": "AA", "mix": "1:1.5:3"}],
     "rebar_vertical_spacings": ["0.40", "0.60", "0.80"],
-    "rebar_horizontal_every": ["2", "3", "4"]
+    "rebar_horizontal_every": ["2", "3", "4"],
+    "column_bar_sizes": [10, 12, 16, 20]
   }
 }
 ```
 `items` come from `[items.*]` in `backend/app/factors.toml`, in file order.
 `chb_sizes` come from `[chb.sizes.*]`. `specs` are the factors.toml values of
 the `Specs` fields (section 2), `markups` is `[markups]`, and `spec_options`
-lists the valid choices for the class and spacing fields.
+lists the valid choices for the class and spacing fields (`column_bar_sizes`:
+the mm of every `REBAR<mm>` item).
 
 ### `GET /api/samples`
 `200 {"samples": ["bungalow-2br.dxf", "simple-room.dxf", ...]}` (sorted
@@ -122,6 +124,13 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   "opening_types": [
     {"mark": "D1", "kind": "door", "width_m": 0.9, "height_m": 2.1, "count": 3, "area_m2": 5.67}
   ],
+  "columns": [
+    {"layer": "S-COLS", "shape": "rect", "width_m": 0.25, "depth_m": 0.25, "center": [0.125, 0.125],
+     "angle_deg": 0.0, "height_m": 3.0, "mark": "C1", "volume_m3": 0.188}
+  ],
+  "column_types": [
+    {"mark": "C1", "shape": "rect", "width_m": 0.25, "depth_m": 0.25, "height_m": 3.0, "count": 8, "volume_m3": 1.5}
+  ],
   "bom": [
     {
       "section": "Masonry (CHB laying)", "code": "CHB6",
@@ -156,6 +165,10 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   A layer measured in the other style gets a warning.
 - `opening_types`: the door and window schedule (3.2, `opening_schedule`);
   each opening's `mark` names its type.
+- `columns` / `column_types`: the columns found on the column layers and the
+  column schedule (3.2, `find_columns`, `column_schedule`). `width_m` is the
+  longer side (a round column's diameter), `angle_deg` the direction of the
+  width from the x axis. Empty without column layers.
 - `bom`: lines grouped by section, in the section order of 3.4. Lines with
   quantity 0 are omitted.
 - `materials`: `bom` aggregated by `code`, in order of first appearance;
@@ -205,6 +218,9 @@ class OpeningLayer(BaseModel):
     layer: str
     kind: Literal["door", "window"]
 
+class ColumnLayer(BaseModel):       # a layer whose closed shapes are RC columns
+    layer: str
+
 class OpeningHeight(BaseModel):     # the height of one opening type
     kind: Literal["door", "window"]
     width_m: float                   # > 0; matches openings of this kind within 0.03 m
@@ -228,6 +244,10 @@ class Specs(BaseModel):              # None keeps the factors.toml value
     footing_width_m: float | None        # >0..3            -> footing.width_m
     footing_thickness_m: float | None    # >0..1            -> footing.thickness_m
     footing_concrete_class: str | None   # concrete class   -> footing.concrete_class
+    column_concrete_class: str | None    # concrete class   -> columns.concrete_class
+    column_main_bars: int | None         # 4..24            -> columns.main_bars
+    column_main_bar_mm: int | None       # needs a REBAR<mm> item -> columns.main_bar_mm
+    column_tie_spacing_m: float | None   # 0.05..0.50       -> columns.tie_spacing_m
 
 class Markups(BaseModel):            # percent, 0..200; None keeps factors.toml [markups]
     labor_pct: float | None
@@ -242,6 +262,8 @@ class Settings(BaseModel):
     wall_height_m: float = Field(3.0, gt=0, le=20)
     wall_layers: list[WallLayer] = []
     opening_layers: list[OpeningLayer] = []
+    column_layers: list[ColumnLayer] = []
+    column_height_m: float | None = None  # 0..20; None = wall_height_m
     openings_break_walls: bool = True
     door_height_m: float = Field(2.1, gt=0, le=10)
     window_height_m: float = Field(1.2, gt=0, le=10)
@@ -258,7 +280,9 @@ class Settings(BaseModel):
 - Wall thickness is set by `chb_size` (4in = 100 mm, 6in = 150 mm).
 - `specs` and `markups` are applied to a copy of the factors for this request
   (`factors.with_overrides`); the takeoff, BOM and Excel all use that copy. An
-  unknown mortar/concrete class or rebar spacing is `400`.
+  unknown mortar/concrete class, rebar spacing or column bar size is `400`.
+- A layer can have one role only: listed in two of `wall_layers`,
+  `opening_layers` and `column_layers` is `400`/`422`.
 - `region`: a polyline (on any layer) is counted when its bounding-box centre is inside the region, edges included; an empty or inverted region is `400`. If no selected wall layer has lines inside it, a warning says so.
 
 ---
@@ -347,6 +371,8 @@ def polyline_length(p: Polyline) -> float: ...
 def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[float, tuple[float, float]]]: ...
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff: ...
 def opening_schedule(openings: list[Opening]) -> list[OpeningType]: ...   # also sets each opening's mark
+def find_columns(polylines: list[Polyline], c: dict) -> tuple[list[tuple], int]: ...  # (shape, w, d, centre, angle) list, skipped
+def column_schedule(columns: list[Column]) -> list[ColumnType]: ...       # also sets each column's mark
 def detect_wall_mode(polylines: list[Polyline]) -> str | None: ...       # "double_line" | "centerline" | None
 ```
 Formulas (normative):
@@ -392,6 +418,18 @@ Formulas (normative):
   `"double_line"`; ≤ 20%: `"centerline"`; else `None`.
 - A selected layer that doesn't exist in the drawing → a wall with zeros and a
   warning (not an error).
+- **Columns** (`find_columns`, per column layer): shapes over
+  `columns.max_size_m` across are dropped first (grid lines on the layer);
+  the rest that touch (within 5 mm) are one column, e.g. an outline and its
+  cross lines. Each is measured as the least-area box over its segments'
+  directions, so a turned column keeps its size; a near-square (sides within
+  5%) whose largest closed outline fills 70–85% of that box is round
+  (diameter = the box side). A column under `columns.min_size_m` thick is
+  dropped too. Dropped shapes are counted in one warning per layer. Height =
+  `column_height_m`, else `wall_height_m`.
+- **Column schedule** (`column_schedule`): same shape, sides within 0.03 m of
+  the group's largest; marks C1, C2… by section area, largest first. Columns
+  don't reduce the wall area: walls are measured from their own lines.
 
 ### 3.3 `app/factors.py`
 ```python
@@ -440,6 +478,15 @@ Sections, in this order, and their lines in this order:
 4. **`Wall footing`** (skipped if `include_footing` is false)
    - `V = L × f.footing.width_m × f.footing.thickness_m`; mix = `f.concrete.classes[f.footing.concrete_class]`
    - `CEMENT` = ceil(V × cement); `SAND` = ceil2(V × sand); `GRAVEL` = ceil2(V × gravel)
+5. **`Columns (RC)`** (only if columns were found; `c = f.columns`, `H` = column height)
+   - `V = Σ section × H` (`w × d`, or `π/4 × w²` when round); mix = `f.concrete.classes[c.concrete_class]`:
+     `CEMENT`, `SAND`, `GRAVEL` as for the footing
+   - `REBAR<c.main_bar_mm>` = bars by cutting list for `c.main_bars × n` pieces of `H + c.splice_m`
+   - `REBAR10` (ties) = per tie length, bars by cutting list for `floor(H / c.tie_spacing_m) + 1`
+     ties per column; tie length = perimeter inside `c.cover_m` (`2(w + d − 4 cover)`, or
+     `π(w − 2 cover)` round) + `2 × c.hook_m`
+   - Cutting list: `ceil(pieces / floor(bar_length_m / cut))` bars, offcuts not reused; a piece
+     longer than `f.rebar.bar_length_m` is counted by length (`pieces × cut / bar_length_m`).
 
 Description and unit of every line come from `f.items[code]`.
 
@@ -465,7 +512,8 @@ Sheets, in order:
    formula, Total).
 3. **`Takeoff`**: walls table (Layer, CHB, Drawn length, Gross length, Height,
    Gross area, Openings area, Net area, Footing, with totals) and openings
-   table (Layer, Kind, Width, Height, Area, Wall layer, Mark).
+   table (Layer, Kind, Width, Height, Area, Wall layer, Mark), then, if any,
+   the column schedule (Mark, Shape, Width, Depth, Height, Qty, Concrete, with totals).
 4. **`Door & Window Schedule`**: Mark, Kind, Width, Height, Qty, Total area,
    with totals.
 5. **`Factors`**: every factor used (key, value) plus the settings, so the

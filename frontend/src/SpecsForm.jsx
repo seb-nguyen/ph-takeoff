@@ -34,6 +34,16 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Columns (RC)',
+    off: (s, ctx) => !ctx.hasColumns && 'No layer has the Column role.',
+    fields: [
+      { key: 'column_concrete_class', label: 'Concrete', choices: 'concrete' },
+      { key: 'column_main_bars', label: 'Main bars', choices: 'mainBars' },
+      { key: 'column_main_bar_mm', label: 'Main bar size', choices: 'barSize' },
+      { key: 'column_tie_spacing_m', label: 'Ties (10 mm) spacing (mm)', number: { ...mm, min: 50, max: 500, step: 10 } },
+    ],
+  },
+  {
     title: 'Wall footing',
     off: (s) => !s.include_footing && 'Footing is turned off in Settings.',
     fields: [
@@ -54,12 +64,18 @@ function choicesFor(name, options) {
       return options.rebar_vertical_spacings.map((s) => [s, `@ ${s} m on centre`])
     case 'horizontal':
       return options.rebar_horizontal_every.map((n) => [n, `Every ${n} courses (${(n * 0.2).toFixed(2)} m)`])
+    case 'mainBars':
+      return [4, 6, 8, 10, 12].map((n) => [n, `${n} bars`])
+    case 'barSize':
+      return (options.column_bar_sizes ?? []).map((d) => [d, `${d} mm`])
     default: // commercial bar lengths sold in PH hardware stores
       return [6, 7.5, 9, 12].map((l) => [l, `${l.toFixed(1)} m`])
   }
 }
 
-export default function SpecsForm({ defaults, options, overrides, settings, onChange, onReset }) {
+const NUMERIC_CHOICES = new Set(['barLength', 'mainBars', 'barSize'])
+
+export default function SpecsForm({ defaults, options, overrides, settings, hasColumns, onChange, onReset }) {
   const changed = Object.keys(overrides).length
 
   return (
@@ -68,8 +84,8 @@ export default function SpecsForm({ defaults, options, overrides, settings, onCh
         Defaults follow Fajardo and common PH practice. Match them to your plans and specs; your changes are saved in this
         browser.
       </p>
-      {GROUPS.map((group) => {
-        const off = group.off?.(settings)
+      {GROUPS.filter((group) => group.fields.every((f) => f.key in defaults)).map((group) => {
+        const off = group.off?.(settings, { hasColumns })
         return (
           <fieldset key={group.title} className="specs" disabled={Boolean(off)}>
             <legend>
@@ -95,7 +111,7 @@ export default function SpecsForm({ defaults, options, overrides, settings, onCh
                     ) : (
                       <select
                         value={value}
-                        onChange={(e) => onChange(key, choices === 'barLength' ? Number(e.target.value) : e.target.value)}
+                        onChange={(e) => onChange(key, NUMERIC_CHOICES.has(choices) ? Number(e.target.value) : e.target.value)}
                       >
                         {choicesFor(choices, options).map(([v, text]) => (
                           <option key={v} value={v}>
