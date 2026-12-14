@@ -1,14 +1,14 @@
 """Request models (API_CONTRACT.md section 2)."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 ChbSize = Literal["4in", "6in"]
 Units = Literal["auto", "mm", "cm", "m", "in", "ft"]
 
-# A unit price in PHP: negatives are rejected, and so is Infinity/NaN, which
-# would otherwise pass validation and break JSON serialisation of the amounts.
-Price = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+# A unit price in PHP: negatives are rejected, and so is Infinity/NaN or an
+# absurd value whose amount would overflow to Infinity and break the JSON.
+Price = Annotated[float, Field(ge=0, le=10_000_000, allow_inf_nan=False)]
 
 
 class WallLayer(BaseModel):
@@ -34,3 +34,11 @@ class Settings(BaseModel):
     plaster_faces: int = Field(2, ge=0, le=2)
     include_footing: bool = True
     prices: dict[str, Price] = {}  # code -> PHP per unit; missing codes use factors.toml
+
+    @model_validator(mode="after")
+    def one_role_per_layer(self):
+        # A layer listed twice would be counted twice; the UI never sends that, the API must refuse it.
+        names = [sel.layer for sel in [*self.wall_layers, *self.opening_layers]]
+        if repeated := sorted({n for n in names if names.count(n) > 1}):
+            raise ValueError(f"each layer can have only one role; repeated: {', '.join(repeated)}")
+        return self
