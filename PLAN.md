@@ -8,11 +8,11 @@ a contractor-style Excel file.
 
 - [x] 1. Repo setup: own git repo in `ph-takeoff/`, commit identity = the `seb-nguyen` GitHub account
 - [x] 2. `PLAN.md`, `API_CONTRACT.md`, `backend/app/factors.toml`, pinned requirements, `render.yaml`
-- [ ] 3. Backend agent (`/backend` except `/backend/tests`)
-- [ ] 4. Frontend agent (`/frontend`)
-- [ ] 5. Data & tests agent (`/samples`, `/backend/tests`)
-- [ ] 6. Docs agent (`/docs`, `README.md`)
-- [ ] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
+- [x] 3. Backend agent (`/backend` except `/backend/tests`)
+- [x] 4. Frontend agent (`/frontend`)
+- [x] 5. Data & tests agent (`/samples`, `/backend/tests`)
+- [x] 6. Docs agent (`/docs`, `README.md`)
+- [x] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
 - [ ] 8. Fresh reviewer agent checks math and code; fix findings
 - [ ] 9. Screenshot for the README
 - [ ] 10. Public GitHub repo created with `gh`, everything pushed
@@ -71,3 +71,16 @@ agents never fight over the git index.
     No frontend test runner; the math lives in the backend and is tested there.
 13. **Samples** are served by the backend (`/api/samples`) so the "Try a
     sample" button works in production too.
+14. **Double-line end caps.** Short lines across the wall (≤ CHB thickness +
+    5 cm, square to their neighbours) are jambs/wall ends, not wall length,
+    so they're left out. Found during integration; would otherwise add one
+    wall thickness per opening.
+
+## Integration log
+
+- 122 backend tests pass.
+- Both servers up (uvicorn :8000, Vite :5173). `bungalow-2br.dxf` through the
+  Vite proxy: parse → estimate → export. Grand total ₱155,585.00 matches the
+  hand-checked value in `samples/README.md`; the xlsx opens with all 4 sheets
+  and live formulas.
+- Frontend layer-name guess fixed: "dr"/"win" matched inside words like DRAWING.
