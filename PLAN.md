@@ -15,8 +15,8 @@ a contractor-style Excel file.
 - [x] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
 - [x] 8. Fresh reviewer agent checks math and code; fix findings
 - [x] 9. Screenshot for the README
-- [ ] 10. Public GitHub repo created with `gh`, everything pushed
-- [ ] 11. `SUMMARY.md`
+- [x] 10. Public GitHub repo created with `gh`, everything pushed
+- [x] 11. `SUMMARY.md` (+ `TODO.md` for the deploy sign-ups)
 
 ## Folder ownership (no two agents edit the same file)
 
