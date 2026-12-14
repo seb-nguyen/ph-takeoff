@@ -21,3 +21,7 @@ Thumbs.db
 
 # Generated exports
 *.xlsx
+
+# Third-party drawings for local testing only (not ours to publish)
+test-plans/
+samples/zz-*
