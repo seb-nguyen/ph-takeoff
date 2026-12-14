@@ -4,7 +4,7 @@ Amounts and totals are live Excel formulas, so a contractor can change a
 quantity or price in the sheet and everything re-totals, like a hand-made one.
 """
 import io
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -16,6 +16,7 @@ from .models import Settings
 from .takeoff import Takeoff
 
 PESO = '"₱"#,##0.00'
+PH_TIME = timezone(timedelta(hours=8), "PHT")  # servers run on UTC; the PH has no DST
 PESO_F = {6: PESO}  # totals rows: only the Amount column (F) has a value
 NUMBER = "#,##0.00"
 QTY_FORMAT = {"m3": "#,##0.00"}  # pcs and bags are whole numbers: "#,##0"
@@ -56,10 +57,11 @@ def _estimate_sheet(ws: Worksheet, lines: list[BomLine], settings: Settings, sou
     ws.title = "Estimate"
     _title(ws, "BILL OF MATERIALS AND COST ESTIMATE", len(COST_HEADER))
     info = [("Project:", settings.project_name), ("Source drawing:", source),
-            ("Date:", date.today()), ("Wall height:", f"{settings.wall_height_m:.2f} m")]
+            ("Date:", datetime.now(PH_TIME).date()), ("Wall height:", f"{settings.wall_height_m:.2f} m")]
     for r, (label, value) in enumerate(info, start=3):
         ws.cell(r, 1, label).font = BOLD
         cell = ws.cell(r, 2, value)
+        _as_text(cell)
         cell.alignment = Alignment(horizontal="left")
         if isinstance(value, date):
             cell.number_format = "mmmm d, yyyy"
@@ -115,6 +117,7 @@ def _takeoff_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
     for r, w in enumerate(takeoff.walls, start=5):
         _row(ws, r, [w.layer, w.chb_size, w.drawn_length_m, w.gross_length_m, w.height_m,
                      w.gross_area_m2, w.openings_area_m2, w.net_area_m2], formats=numbers)
+        _as_text(ws.cell(r, 1))
     r = 5 + len(takeoff.walls)
     total = [f"=SUM({c}5:{c}{r - 1})" for c in "CD"] + [None] + [f"=SUM({c}5:{c}{r - 1})" for c in "FGH"]
     _row(ws, r, ["TOTAL", None, *total], bold=True, fill=HEADER_FILL, formats=numbers)
@@ -125,6 +128,8 @@ def _takeoff_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
     for r, o in enumerate(takeoff.openings, start=r + 2):
         _row(ws, r, [o.layer, o.kind, o.width_m, o.height_m, o.area_m2, o.wall_layer or "(none)"],
              formats={3: NUMBER, 4: NUMBER, 5: NUMBER})
+        _as_text(ws.cell(r, 1))
+        _as_text(ws.cell(r, 6))
 
 
 def _factors_sheet(ws: Worksheet, settings: Settings, factors: dict) -> None:
@@ -135,8 +140,17 @@ def _factors_sheet(ws: Worksheet, settings: Settings, factors: dict) -> None:
         _header(ws, r, [heading, "Value"], [44, 50])
         for r, (key, value) in enumerate(_flatten(values), start=r + 1):
             _row(ws, r, [key, value])
+            _as_text(ws.cell(r, 1))  # price codes come from the request
+            _as_text(ws.cell(r, 2))
             ws.cell(r, 2).alignment = Alignment(horizontal="left")
         r += 2
+
+
+def _as_text(cell) -> None:
+    """Keep user text (project, file, layer names) as text: openpyxl would turn
+    "=..." into a live formula, so a DXF layer named =HYPERLINK(...) can't inject one."""
+    if isinstance(cell.value, str):
+        cell.data_type = "s"
 
 
 def _flatten(d: dict, prefix: str = ""):
