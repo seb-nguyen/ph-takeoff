@@ -4,12 +4,16 @@ import LayerTable from './LayerTable.jsx'
 import PlanPreview from './PlanPreview.jsx'
 import Results from './Results.jsx'
 import SettingsForm from './SettingsForm.jsx'
+import SpecsForm from './SpecsForm.jsx'
 import { guessRole, layerSettings } from './roles.js'
 
 // three.js is big: load it only when someone opens the 3D view.
 const Plan3D = lazy(() => import('./Plan3D.jsx'))
 
+// Saved in the browser: only the values the user changed from the server defaults.
 const PRICES_KEY = 'ph-takeoff:prices'
+const SPECS_KEY = 'ph-takeoff:specs'
+const MARKUPS_KEY = 'ph-takeoff:markups'
 
 const UNITS_SOURCE = {
   header: 'read from the file',
@@ -17,20 +21,32 @@ const UNITS_SOURCE = {
   user: 'set by you',
 }
 
-// A contractor's own unit prices survive reloads. Unreadable storage just
-// means starting again from the default prices.
-function savedPrices() {
+// A contractor's own prices, specs and rates survive reloads. Unreadable
+// storage just means starting again from the defaults.
+function saved(key) {
   try {
-    return JSON.parse(localStorage.getItem(PRICES_KEY)) ?? {}
+    return JSON.parse(localStorage.getItem(key)) ?? {}
   } catch {
     return {}
   }
 }
 
+// Keep a value only while it differs from the default.
+function withChange(overrides, key, value, fallback) {
+  const next = { ...overrides, [key]: value }
+  if (value === fallback) delete next[key]
+  return next
+}
+
+// Fields left empty while typing fall back to the server default.
+const filled = (values) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && v !== null))
+
 export default function App() {
   const [defaults, setDefaults] = useState(null) // GET /api/defaults
   const [settings, setSettings] = useState(null) // the form; layers and prices are added at send time
-  const [prices, setPrices] = useState(savedPrices) // code -> price as typed, only the ones the user changed
+  const [prices, setPrices] = useState(() => saved(PRICES_KEY)) // code -> price as typed, only the ones the user changed
+  const [specs, setSpecs] = useState(() => saved(SPECS_KEY)) // Specs fields the user changed (API units)
+  const [markups, setMarkups] = useState(() => saved(MARKUPS_KEY)) // markup % the user changed
   const [samples, setSamples] = useState([])
   const [file, setFile] = useState(null) // the DXF, re-sent with every call (stateless API)
   const [plan, setPlan] = useState(null) // POST /api/parse result
@@ -51,10 +67,13 @@ export default function App() {
   const hasWalls = Boolean(layers?.wall_layers.length)
   // As a string, the request body is an effect dependency that only changes
   // when a value inside it really changed.
-  const settingsJson = settings && layers ? JSON.stringify({ ...settings, ...layers, prices: priceOverrides }) : ''
-  // What an estimate's quantities depend on. Prices are left out: price edits
-  // already re-total on screen instantly, so they don't make the numbers stale.
-  const estimateKey = settings && layers ? JSON.stringify({ ...settings, ...layers }) : ''
+  const markupOverrides = Object.fromEntries(Object.entries(filled(markups)).map(([k, v]) => [k, Math.max(0, Number(v) || 0)]))
+  const shownMarkups = { ...defaults?.markups, ...markups }
+  const request = settings && layers && { ...settings, ...layers, specs: filled(specs) }
+  const settingsJson = request ? JSON.stringify({ ...request, prices: priceOverrides, markups: markupOverrides }) : ''
+  // What an estimate's quantities depend on. Prices and markups are left out:
+  // their edits already re-total on screen instantly, so they don't make the numbers stale.
+  const estimateKey = request ? JSON.stringify(request) : ''
 
   // Every request goes through here, so all errors land in one banner and a
   // slow one (the free backend host sleeps when idle) shows the wake-up note.
@@ -106,7 +125,9 @@ export default function App() {
 
   useEffect(() => {
     localStorage.setItem(PRICES_KEY, JSON.stringify(prices))
-  }, [prices])
+    localStorage.setItem(SPECS_KEY, JSON.stringify(specs))
+    localStorage.setItem(MARKUPS_KEY, JSON.stringify(markups))
+  }, [prices, specs, markups])
 
   // Parse on a new file, and again when the units change (they scale everything).
   const units = settings?.units
@@ -239,6 +260,18 @@ export default function App() {
                 <h2>3. Settings</h2>
                 <SettingsForm settings={settings} onChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))} />
               </section>
+
+              <section className="card">
+                <h2>4. Specs</h2>
+                <SpecsForm
+                  defaults={defaults.specs}
+                  options={defaults.spec_options}
+                  overrides={specs}
+                  settings={settings}
+                  onChange={(key, value) => setSpecs((s) => withChange(s, key, value, defaults.specs[key]))}
+                  onReset={() => setSpecs({})}
+                />
+              </section>
             </div>
 
             <div className="column">
@@ -277,6 +310,10 @@ export default function App() {
                   unitPrices={unitPrices}
                   onPriceChange={(code, value) => setPrices((p) => ({ ...p, [code]: value }))}
                   onResetPrices={() => setPrices({})}
+                  markups={shownMarkups}
+                  markupsChanged={Object.keys(markups).length > 0}
+                  onMarkupChange={(key, value) => setMarkups((m) => ({ ...m, [key]: value }))}
+                  onResetMarkups={() => setMarkups({})}
                   onExport={downloadExcel}
                   exporting={exporting}
                 />

@@ -39,7 +39,8 @@ DISCLAIMER = (
 def build_workbook(takeoff: Takeoff, lines: list[BomLine], materials: list[BomLine],
                    settings: Settings, factors: dict, source_filename: str) -> bytes:
     wb = Workbook()
-    _estimate_sheet(wb.active, lines, settings, source_filename)
+    net_area = sum(w.net_area_m2 for w in takeoff.walls)
+    _estimate_sheet(wb.active, lines, settings, source_filename, factors["markups"], net_area)
     _materials_sheet(wb.create_sheet("Materials Summary"), materials)
     _takeoff_sheet(wb.create_sheet("Takeoff"), takeoff)
     _factors_sheet(wb.create_sheet("Factors"), settings, factors)
@@ -53,7 +54,8 @@ def build_workbook(takeoff: Takeoff, lines: list[BomLine], materials: list[BomLi
     return buf.getvalue()
 
 
-def _estimate_sheet(ws: Worksheet, lines: list[BomLine], settings: Settings, source: str) -> None:
+def _estimate_sheet(ws: Worksheet, lines: list[BomLine], settings: Settings, source: str,
+                    markups: dict, net_area: float) -> None:
     ws.title = "Estimate"
     _title(ws, "BILL OF MATERIALS AND COST ESTIMATE", len(COST_HEADER))
     info = [("Project:", settings.project_name), ("Source drawing:", source),
@@ -83,9 +85,10 @@ def _estimate_sheet(ws: Worksheet, lines: list[BomLine], settings: Settings, sou
              bold=True, formats=PESO_F)
         subtotals.append(f"F{r}")
         r += 1
-    grand_total = f"=SUM({','.join(subtotals)})" if subtotals else 0
-    _row(ws, r, [None, "GRAND TOTAL", None, None, None, grand_total],
+    materials_total = f"=SUM({','.join(subtotals)})" if subtotals else 0
+    _row(ws, r, [None, "TOTAL MATERIALS COST", None, None, None, materials_total],
          bold=True, fill=HEADER_FILL, formats=PESO_F)
+    r = _cost_summary(ws, r + 2, f"F{r}", markups, net_area)
 
     r += 2
     ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=len(COST_HEADER))
@@ -94,6 +97,31 @@ def _estimate_sheet(ws: Worksheet, lines: list[BomLine], settings: Settings, sou
     ws.row_dimensions[r].height = 32
     ws.freeze_panes = "A9"  # keep the table header visible while scrolling
     ws.print_title_rows = "8:8"  # and repeat it on every printed page
+
+
+def _cost_summary(ws: Worksheet, r: int, materials_cell: str, markups: dict, net_area: float) -> int:
+    """Materials -> total project cost (bom.cost_summary), as live formulas.
+    The rates sit in column E, so they can be changed in Excel. Returns the last row."""
+    _row(ws, r, [None, "PROJECT COST SUMMARY", None, None, "Rate", None], bold=True, fill=SECTION_FILL)
+    a, b, c, d, e, f, g, total, per_m2 = range(r + 1, r + 10)
+    pct = {k: markups[k] / 100 for k in ("labor_pct", "contingency_pct", "overhead_profit_pct", "vat_pct")}
+    rows = [
+        (a, "A", "Materials (total above)", None, f"={materials_cell}"),
+        (b, "B", "Labor (% of A)", pct["labor_pct"], f"=ROUND(F{a}*E{b},2)"),
+        (c, "C", "Direct cost (A + B)", None, f"=F{a}+F{b}"),
+        (d, "D", "Contingency (% of C)", pct["contingency_pct"], f"=ROUND(F{c}*E{d},2)"),
+        (e, "E", "Overhead and profit (% of C)", pct["overhead_profit_pct"], f"=ROUND(F{c}*E{e},2)"),
+        (f, "F", "Subtotal (C + D + E)", None, f"=F{c}+F{d}+F{e}"),
+        (g, "G", "VAT (% of F)", pct["vat_pct"], f"=ROUND(F{f}*E{g},2)"),
+    ]
+    for row, key, label, rate, formula in rows:
+        _row(ws, row, [key, label, None, None, rate, formula], bold=key in "CF", formats={5: "0.0%", 6: PESO})
+        ws.cell(row, 1).alignment = CENTER
+    _row(ws, total, [None, "GRAND TOTAL (F + G)", None, None, None, f"=F{f}+F{g}"],
+         bold=True, fill=HEADER_FILL, formats=PESO_F)
+    _row(ws, per_m2, [None, "Cost per m² of net wall area", round(net_area, 2), "m²", None,
+                      f'=IF(C{per_m2}=0,"",ROUND(F{total}/C{per_m2},2))'], formats={3: NUMBER, 6: PESO})
+    return per_m2
 
 
 def _materials_sheet(ws: Worksheet, materials: list[BomLine]) -> None:
@@ -138,8 +166,9 @@ def _factors_sheet(ws: Worksheet, settings: Settings, factors: dict) -> None:
     r = 3
     reg = settings.region
     area = f"x {reg.min_x:.2f}–{reg.max_x:.2f}, y {reg.min_y:.2f}–{reg.max_y:.2f}" if reg else "Whole drawing"
-    shown = settings.model_dump(exclude={"region"}) | {"Counted area (m)": area}
-    for heading, values in (("Settings", shown), ("Factors (factors.toml)", factors)):
+    # Specs and markups are left out here: the factors below already include them.
+    shown = settings.model_dump(exclude={"region", "specs", "markups"}) | {"Counted area (m)": area}
+    for heading, values in (("Settings", shown), ("Factors used (factors.toml + specs set in the app)", factors)):
         _header(ws, r, [heading, "Value"], [44, 50])
         for r, (key, value) in enumerate(_flatten(values), start=r + 1):
             _row(ws, r, [key, value])

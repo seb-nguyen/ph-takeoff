@@ -1,3 +1,4 @@
+import { costSummary, MARKUPS } from './costs.js'
 import { metres, money, qty } from './format.js'
 
 // Money is recomputed here from the current unit prices so price edits show
@@ -7,7 +8,20 @@ const lineAmount = (quantity, price) => Math.round(quantity * price * 100) / 100
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export default function Results({ estimate, stale, prices, unitPrices, onPriceChange, onResetPrices, onExport, exporting }) {
+export default function Results({
+  estimate,
+  stale,
+  prices,
+  unitPrices,
+  onPriceChange,
+  onResetPrices,
+  markups,
+  markupsChanged,
+  onMarkupChange,
+  onResetMarkups,
+  onExport,
+  exporting,
+}) {
   const { walls, openings, bom, materials, warnings } = estimate
   const amountOf = (line) => lineAmount(line.quantity, unitPrices[line.code] ?? line.unit_price)
   const grandTotal = bom.reduce((sum, line) => sum + amountOf(line), 0)
@@ -15,6 +29,10 @@ export default function Results({ estimate, stale, prices, unitPrices, onPriceCh
   const sections = {}
   for (const line of bom) (sections[line.section] ??= []).push(line)
   const wallTotal = (key) => walls.reduce((sum, w) => sum + w[key], 0)
+  const netArea = wallTotal('net_area_m2')
+  const cost = costSummary(grandTotal, markups, netArea)
+  // The amount each markup row adds.
+  const markupAmount = { labor_pct: cost.labor, contingency_pct: cost.contingency, overhead_profit_pct: cost.overheadProfit, vat_pct: cost.vat }
   const doors = openings.filter((o) => o.kind === 'door').length
   // Dimmed while a newer estimate is on its way (or failed), so old numbers never pass for current ones.
   const card = stale ? 'card stale' : 'card'
@@ -151,9 +169,69 @@ export default function Results({ estimate, stale, prices, unitPrices, onPriceCh
             </tbody>
             <tfoot>
               <tr className="grand-total">
-                <th scope="row" colSpan={4}>Grand total</th>
+                <th scope="row" colSpan={4}>Total materials cost</th>
                 <td className="num">{money(grandTotal)}</td>
               </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section className={card} aria-busy={stale}>
+        <div className="card-head">
+          <h2>Project cost</h2>
+          <button type="button" onClick={onResetMarkups} disabled={!markupsChanged}>
+            Reset to default rates
+          </button>
+        </div>
+        <p className="muted">Labor and markups on top of the materials, the way a contractor prices the job. Set any rate to 0.</p>
+        <div className="table-wrap">
+          <table className="cost-summary">
+            <tbody>
+              <tr>
+                <th scope="row">A</th>
+                <td>Materials</td>
+                <td />
+                <td className="num">{money(cost.materials)}</td>
+              </tr>
+              {MARKUPS.map(({ key, row, label, base, hint }) => (
+                <MarkupRows key={key} row={key} cost={cost}>
+                  <tr>
+                    <th scope="row">{row}</th>
+                    <td>
+                      {label} <span className="muted">(% of {base}{hint ? `; ${hint}` : ''})</span>
+                    </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        className="pct"
+                        min="0"
+                        max="200"
+                        step="0.5"
+                        aria-label={`${label}, percent of ${base}`}
+                        value={markups[key]}
+                        onChange={(e) => onMarkupChange(key, e.target.value)}
+                      />{' '}
+                      %
+                    </td>
+                    <td className="num">{money(markupAmount[key])}</td>
+                  </tr>
+                </MarkupRows>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="grand-total">
+                <th scope="row" colSpan={3}>Total project cost</th>
+                <td className="num">{money(cost.total)}</td>
+              </tr>
+              {cost.perM2 !== null && (
+                <tr>
+                  <td colSpan={3} className="muted">
+                    Per m² of net wall area ({metres(netArea)} m²)
+                  </td>
+                  <td className="num">{money(cost.perM2)}</td>
+                </tr>
+              )}
             </tfoot>
           </table>
         </div>
@@ -163,6 +241,27 @@ export default function Results({ estimate, stale, prices, unitPrices, onPriceCh
           </button>
         </div>
       </section>
+    </>
+  )
+}
+
+// The running subtotals sit between the markup rows: C after labor, F after overhead and profit.
+function MarkupRows({ row, cost, children }) {
+  const after = {
+    labor_pct: ['C', 'Direct cost (A + B)', cost.direct],
+    overhead_profit_pct: ['F', 'Subtotal (C + D + E)', cost.subtotal],
+  }[row]
+  return (
+    <>
+      {children}
+      {after && (
+        <tr className="subtotal-row">
+          <th scope="row">{after[0]}</th>
+          <td>{after[1]}</td>
+          <td />
+          <td className="num">{money(after[2])}</td>
+        </tr>
+      )}
     </>
   )
 }

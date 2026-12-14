@@ -459,3 +459,58 @@ input.price {
   color: var(--accent);
   text-decoration: underline;
 }
+
+/* ---- Specs ---- */
+
+fieldset.specs {
+  margin: 0 0 12px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+fieldset.specs legend {
+  padding: 0 4px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+fieldset.specs legend small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+fieldset.specs:disabled .form {
+  opacity: 0.5;
+}
+
+/* A spec changed from the default gets a marker, so a reviewer sees what differs. */
+.form label.changed::before {
+  content: 'changed';
+  justify-self: start;
+  order: 1;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 999px;
+}
+
+/* ---- Project cost ---- */
+
+.cost-summary th[scope='row'] {
+  width: 2rem;
+  color: var(--muted);
+}
+
+.cost-summary .subtotal-row td,
+.cost-summary .subtotal-row th {
+  font-weight: 600;
+  background: #fafbfc;
+}
+
+input.pct {
+  width: 5rem;
+  text-align: right;
+}

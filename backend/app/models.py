@@ -35,6 +35,35 @@ class Region(BaseModel):
         return self
 
 
+Fraction = Annotated[float, Field(ge=0, le=0.5, allow_inf_nan=False)]  # a waste allowance: 0.05 = 5%
+Percent = Annotated[float, Field(ge=0, le=200, allow_inf_nan=False)]
+
+
+class Specs(BaseModel):
+    """Project specs set in the app, overriding factors.toml (None keeps the
+    file's value). Class codes and rebar spacings must exist in factors.toml;
+    that is checked when they are applied (factors.with_overrides)."""
+    chb_waste: Fraction | None = None
+    laying_mortar_class: str | None = None
+    plaster_thickness_m: float | None = Field(None, gt=0, le=0.05)
+    plaster_mortar_class: str | None = None
+    rebar_vertical_spacing: str | None = None  # metres, a key of rebar.vertical_options: "0.40"
+    rebar_horizontal_every: str | None = None  # courses, a key of rebar.horizontal_options: "3"
+    rebar_bar_length_m: float | None = Field(None, gt=0, le=12)
+    rebar_waste: Fraction | None = None
+    footing_width_m: float | None = Field(None, gt=0, le=3)
+    footing_thickness_m: float | None = Field(None, gt=0, le=1)
+    footing_concrete_class: str | None = None
+
+
+class Markups(BaseModel):
+    """Labor and markups on the materials cost (factors.toml [markups]); None keeps the file's value."""
+    labor_pct: Percent | None = None
+    contingency_pct: Percent | None = None
+    overhead_profit_pct: Percent | None = None
+    vat_pct: Percent | None = None
+
+
 class Settings(BaseModel):
     project_name: str = Field("Untitled project", max_length=200)
     units: Units = "auto"
@@ -49,6 +78,8 @@ class Settings(BaseModel):
     include_footing: bool = True
     prices: dict[str, Price] = {}  # code -> PHP per unit; missing codes use factors.toml
     region: Region | None = None  # None: the whole drawing
+    specs: Specs = Specs()
+    markups: Markups = Markups()
 
     @model_validator(mode="after")
     def one_role_per_layer(self):

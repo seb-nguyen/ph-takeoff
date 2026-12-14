@@ -90,6 +90,26 @@ def summarize(lines: list[BomLine]) -> list[BomLine]:
     return list(by_code.values())
 
 
+def cost_summary(materials_total: float, markups: dict, net_area_m2: float) -> dict:
+    """Materials to total project cost, the way PH contractors build a price
+    (factors.toml [markups]). Each amount is rounded to centavos, like the
+    BOM lines; the frontend's costs.js repeats this for instant edits."""
+    pct = {k: markups[k] for k in ("labor_pct", "contingency_pct", "overhead_profit_pct", "vat_pct")}
+    a = round(materials_total, 2)
+    labor = round(a * pct["labor_pct"] / 100, 2)
+    direct = round(a + labor, 2)
+    contingency = round(direct * pct["contingency_pct"] / 100, 2)
+    overhead_profit = round(direct * pct["overhead_profit_pct"] / 100, 2)
+    subtotal = round(direct + contingency + overhead_profit, 2)
+    vat = round(subtotal * pct["vat_pct"] / 100, 2)
+    total = round(subtotal + vat, 2)
+    return {
+        **pct, "materials": a, "labor": labor, "direct_cost": direct, "contingency": contingency,
+        "overhead_profit": overhead_profit, "subtotal": subtotal, "vat": vat, "total": total,
+        "cost_per_m2": round(total / net_area_m2, 2) if net_area_m2 > 0 else None,
+    }
+
+
 def _round_up(quantity: float, unit: str) -> float:
     """Buy whole pieces and bags; order m3 to the next 0.01 (always up)."""
     if unit == "m3":

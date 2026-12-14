@@ -207,9 +207,42 @@ def test_export_xlsx():
     assert wb.sheetnames == ["Estimate", "Materials Summary", "Takeoff", "Factors"]
     values = {c.value for row in wb["Estimate"].iter_rows() for c in row if c.value is not None}
     assert "BILL OF MATERIALS AND COST ESTIMATE" in values
-    assert "GRAND TOTAL" in values
+    assert {"TOTAL MATERIALS COST", "PROJECT COST SUMMARY", "GRAND TOTAL (F + G)"} <= values
     assert any(isinstance(v, str) and "Test room" in v for v in values)
     assert any(isinstance(v, str) and v.startswith("=") for v in values)  # amounts are formulas
+
+
+def test_excel_formulas_give_the_same_totals_as_the_api():
+    settings = {**ROOM_SETTINGS, "markups": {"labor_pct": 35, "contingency_pct": 7.5, "vat_pct": 0}}
+    summary = post("/api/estimate", settings).json()["cost_summary"]
+    ws = openpyxl.load_workbook(io.BytesIO(post("/api/export", settings).content))["Estimate"]
+    row_of = {ws.cell(r, 2).value: r for r in range(1, ws.max_row + 1)}
+    value = lambda label: excel_value(ws, f"F{row_of[label]}")
+    assert value("TOTAL MATERIALS COST") == approx(summary["materials"])
+    assert value("Labor (% of A)") == approx(summary["labor"])
+    assert value("Direct cost (A + B)") == approx(summary["direct_cost"])
+    assert value("VAT (% of F)") == 0
+    assert value("GRAND TOTAL (F + G)") == approx(summary["total"])
+    # the rates sit in column E as fractions, so they can be edited in Excel
+    assert ws.cell(row_of["Contingency (% of C)"], 5).value == approx(0.075)
+
+
+def excel_value(ws, ref):
+    """Evaluate a cell the way Excel would, for the few functions the estimate uses
+    (+, *, SUM over cells and ranges, ROUND). openpyxl itself doesn't calculate."""
+    import re
+    value = ws[ref].value
+    if not (isinstance(value, str) and value.startswith("=")):
+        return value or 0
+
+    def rng(a, b):
+        return [excel_value(ws, f"{a[0]}{r}") for r in range(int(a[1:]), int(b[1:]) + 1)]
+    expr = re.sub(r"([A-Z]\d+):([A-Z]\d+)", r'*rng("\1","\2")', value[1:])
+    expr = re.sub(r'(?<!")\b([A-Z]\d+)\b(?!")', r'excel_value(ws,"\1")', expr)
+    expr = expr.replace("SUM(", "_sum(").replace("ROUND(", "round(")
+    return eval(expr, {"excel_value": excel_value, "ws": ws, "rng": rng,
+                       "_sum": lambda *xs: sum(x for v in xs for x in (v if isinstance(v, list) else [v])),
+                       "round": round})
 
 
 # --- bad input ---------------------------------------------------------------------------------
@@ -282,3 +315,46 @@ def test_region_round_trips_through_estimate():
     body = post("/api/estimate", {**ROOM_SETTINGS, "region": far}).json()
     assert body["totals"]["net_wall_area_m2"] == 0
     assert "No wall lines inside the selected area." in body["warnings"]
+
+
+# --- specs and the project cost ------------------------------------------------------------------
+def test_defaults_carry_the_specs_and_their_choices():
+    body = client.get("/api/defaults").json()
+    f = load_factors()
+    assert body["specs"]["laying_mortar_class"] == f["chb"]["laying_mortar_class"]
+    assert body["specs"]["rebar_vertical_spacing"] == f["rebar"]["vertical_spacing"]
+    assert body["markups"] == f["markups"]
+    options = body["spec_options"]
+    assert [c["code"] for c in options["mortar_classes"]] == list(f["mortar"]["classes"])
+    assert {"code": "A", "mix": "1:2:4"} in options["concrete_classes"]
+    assert options["rebar_vertical_spacings"] == ["0.40", "0.60", "0.80"]
+    assert options["rebar_horizontal_every"] == ["2", "3", "4"]
+
+
+def test_specs_change_the_estimate():
+    base = post("/api/estimate").json()
+    denser = post("/api/estimate", {**ROOM_SETTINGS, "specs": {"rebar_vertical_spacing": "0.40"}}).json()
+    rebar = lambda body: next(m["quantity"] for m in body["materials"] if m["code"] == "REBAR10")
+    assert rebar(denser) > rebar(base)
+    assert denser["walls"] == base["walls"]  # specs change materials, not the takeoff
+
+
+def test_unknown_mortar_class_is_400():
+    r = post("/api/estimate", {**ROOM_SETTINGS, "specs": {"laying_mortar_class": "Z"}})
+    assert r.status_code == 400
+    assert "Unknown mortar class 'Z'" in r.json()["detail"]
+
+
+def test_estimate_has_a_cost_summary_from_the_markups():
+    body = post("/api/estimate", {**ROOM_SETTINGS, "markups": {"labor_pct": 0, "contingency_pct": 0,
+                                                               "overhead_profit_pct": 0, "vat_pct": 0}}).json()
+    s = body["cost_summary"]
+    assert s["materials"] == s["total"] == body["totals"]["grand_total"]
+    assert s["cost_per_m2"] == approx(s["total"] / body["totals"]["net_wall_area_m2"], abs=0.01)
+    default = post("/api/estimate").json()["cost_summary"]
+    assert default["labor_pct"] == load_factors()["markups"]["labor_pct"]
+    assert default["total"] > default["materials"]
+
+
+def test_negative_markup_is_rejected():
+    assert post("/api/estimate", {**ROOM_SETTINGS, "markups": {"vat_pct": -12}}).status_code == 400

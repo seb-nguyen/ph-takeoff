@@ -60,12 +60,23 @@ Fajardo.
   - 10 mm rebar
   - plaster: cement and sand
   - wall footing: cement, sand and gravel
+- **Project specs in the app.** Set CHB waste, the laying and plaster mortar
+  classes, plaster thickness, rebar spacing (vertical @ 0.40/0.60/0.80 m,
+  horizontal every 2/3/4 courses, from Fajardo Table 2-4), commercial bar
+  length and waste, and the footing size and concrete class. Each change is
+  marked, remembered by the browser and used in the Excel file, so the
+  factors can be matched to each project's plans without editing a file.
 - **Editable unit prices.** Prices change by region, supplier and month, so
   the defaults are labeled as rough samples. Type in your supplier's prices.
   The browser remembers them, and the estimate and Excel file use them.
+- **Project cost.** The materials total is taken to a contract price the way
+  PH contractors build one: labor (% of materials), contingency and
+  overhead & profit (% of direct cost), and VAT, with the cost per m² of
+  wall. Every rate is editable; set any to 0.
 - **Excel export** with four sheets:
   - **Estimate**: sections numbered I, II, III, live `=Qty*UnitCost` formulas,
-    subtotals and a grand total
+    subtotals, the materials total, and a project cost summary whose rates
+    are editable cells
   - **Materials Summary**
   - **Takeoff**: walls and openings
   - **Factors**: every factor and setting used, so any estimate can be audited
@@ -260,9 +271,11 @@ python samples/generate_samples.py
 ## Editing factors and prices
 
 - **Factors** (blocks per m², mortar per m², mix proportions, rebar spacing,
-  plaster thickness, footing size, waste allowances) live in
+  plaster thickness, footing size, waste allowances, markups) live in
   [`backend/app/factors.toml`](backend/app/factors.toml). Edit the file and
-  restart the backend. No code changes are needed.
+  restart the backend. No code changes are needed. The values engineers
+  change most often per project can also be set in the app (**4. Specs** and
+  **Project cost**) without touching the file.
 - **Default prices** are in the same file under `[items.*]`. They are rough
   2025 Metro Manila placeholders.
 - **Your own prices** can be typed straight into the materials table in the

@@ -33,11 +33,21 @@ Everything the UI needs before a file is uploaded.
   "chb_sizes": [
     {"code": "4in", "label": "4\" CHB (10 x 20 x 40 cm)", "thickness_m": 0.10},
     {"code": "6in", "label": "6\" CHB (15 x 20 x 40 cm)", "thickness_m": 0.15}
-  ]
+  ],
+  "specs": {"chb_waste": 0.05, "laying_mortar_class": "B", "plaster_thickness_m": 0.016, "...": "every Specs field"},
+  "markups": {"labor_pct": 40.0, "contingency_pct": 5.0, "overhead_profit_pct": 10.0, "vat_pct": 12.0},
+  "spec_options": {
+    "mortar_classes": [{"code": "A", "mix": "1:2"}],
+    "concrete_classes": [{"code": "AA", "mix": "1:1.5:3"}],
+    "rebar_vertical_spacings": ["0.40", "0.60", "0.80"],
+    "rebar_horizontal_every": ["2", "3", "4"]
+  }
 }
 ```
 `items` come from `[items.*]` in `backend/app/factors.toml`, in file order.
-`chb_sizes` come from `[chb.sizes.*]`.
+`chb_sizes` come from `[chb.sizes.*]`. `specs` are the factors.toml values of
+the `Specs` fields (section 2), `markups` is `[markups]`, and `spec_options`
+lists the valid choices for the class and spacing fields.
 
 ### `GET /api/samples`
 `200 {"samples": ["bungalow-2br.dxf", "simple-room.dxf", ...]}` (sorted
@@ -119,6 +129,12 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
      "quantity": 120, "unit_price": 265.0, "amount": 31800.0}
   ],
   "totals": {"net_wall_area_m2": 102.33, "grand_total": 123456.78},
+  "cost_summary": {
+    "labor_pct": 40.0, "contingency_pct": 5.0, "overhead_profit_pct": 10.0, "vat_pct": 12.0,
+    "materials": 123456.78, "labor": 49382.71, "direct_cost": 172839.49, "contingency": 8641.97,
+    "overhead_profit": 17283.95, "subtotal": 198765.41, "vat": 23851.85, "total": 222617.26,
+    "cost_per_m2": 2175.48
+  },
   "warnings": ["No opening layers selected: openings were not subtracted."]
 }
 ```
@@ -135,7 +151,15 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
 - `materials`: `bom` aggregated by `code`, in order of first appearance;
   `quantity` = sum of the line quantities, `amount` = sum of line amounts.
   This is the table whose unit prices the user edits.
-- `totals.grand_total` = sum of all `bom` amounts, rounded to 2 decimals.
+- `totals.grand_total` = sum of all `bom` amounts, rounded to 2 decimals (the
+  materials cost).
+- `cost_summary`: the materials cost taken to a project cost with the
+  effective markups (section 2), each amount rounded to 2 decimals:
+  labor = materials × labor%, direct = materials + labor, contingency =
+  direct × contingency%, overhead_profit = direct × overhead_profit%,
+  subtotal = direct + contingency + overhead_profit, vat = subtotal × vat%,
+  total = subtotal + vat. `cost_per_m2` = total / net wall area (`null` if the
+  area is 0).
 - `400` if `settings` is not valid JSON or fails validation (`422` is also
   acceptable for pydantic validation errors), or if the DXF is unreadable.
 
@@ -174,6 +198,25 @@ class Region(BaseModel):            # metres, same space as /api/parse geometry
     max_x: float                     # must be > min_x
     max_y: float                     # must be > min_y
 
+class Specs(BaseModel):              # None keeps the factors.toml value
+    chb_waste: float | None              # 0..0.5           -> chb.waste
+    laying_mortar_class: str | None      # mortar class     -> chb.laying_mortar_class
+    plaster_thickness_m: float | None    # >0..0.05         -> plaster.thickness_m
+    plaster_mortar_class: str | None     # mortar class     -> plaster.mortar_class
+    rebar_vertical_spacing: str | None   # key of rebar.vertical_options ("0.40"): sets vertical_m_per_m2
+    rebar_horizontal_every: str | None   # key of rebar.horizontal_options ("3"): sets horizontal_m_per_m2
+    rebar_bar_length_m: float | None     # >0..12           -> rebar.bar_length_m
+    rebar_waste: float | None            # 0..0.5           -> rebar.waste
+    footing_width_m: float | None        # >0..3            -> footing.width_m
+    footing_thickness_m: float | None    # >0..1            -> footing.thickness_m
+    footing_concrete_class: str | None   # concrete class   -> footing.concrete_class
+
+class Markups(BaseModel):            # percent, 0..200; None keeps factors.toml [markups]
+    labor_pct: float | None
+    contingency_pct: float | None
+    overhead_profit_pct: float | None
+    vat_pct: float | None
+
 class Settings(BaseModel):
     project_name: str = Field("Untitled project", max_length=200)
     units: Units = "auto"
@@ -188,10 +231,15 @@ class Settings(BaseModel):
     include_footing: bool = True
     prices: dict[str, float] = {}   # code -> PHP per unit; missing codes use factors.toml
     region: Region | None = None    # only count geometry inside this area; None = whole drawing
+    specs: Specs = Specs()
+    markups: Markups = Markups()
 ```
 - Negative prices are rejected (`400`/`422`).
 - Unknown price codes are ignored.
 - Wall thickness is set by `chb_size` (4in = 100 mm, 6in = 150 mm).
+- `specs` and `markups` are applied to a copy of the factors for this request
+  (`factors.with_overrides`); the takeoff, BOM and Excel all use that copy. An
+  unknown mortar/concrete class or rebar spacing is `400`.
 - `region`: a polyline (on any layer) is counted when its bounding-box centre is inside the region, edges included; an empty or inverted region is `400`. If no selected wall layer has lines inside it, a warning says so.
 
 ---
@@ -300,6 +348,8 @@ Formulas (normative):
 ### 3.3 `app/factors.py`
 ```python
 def load_factors(path: str | Path | None = None) -> dict: ...  # tomllib; default backend/app/factors.toml
+def current_specs(factors: dict) -> dict: ...                  # the Specs fields' factors.toml values
+def with_overrides(factors: dict, settings: Settings) -> dict: ...  # a copy with specs + markups applied
 ```
 
 ### 3.4 `app/bom.py`
@@ -316,6 +366,7 @@ class BomLine:
 
 def compute_bom(takeoff: Takeoff, settings: Settings, factors: dict) -> list[BomLine]: ...
 def summarize(lines: list[BomLine]) -> list[BomLine]: ...   # the "materials" table; section = ""
+def cost_summary(materials_total: float, markups: dict, net_area_m2: float) -> dict: ...  # 1, cost_summary
 ```
 Notation: `A_s` = sum of net areas of walls with CHB size `s`; `A` = total net
 area; `L` = sum of gross lengths; `f` = factors; `price(code)` =
@@ -355,8 +406,11 @@ Sheets, in order:
    columns `Item | Description | Qty | Unit | Unit Cost (PHP) | Amount (PHP)`.
    Each section is a bold header row numbered I, II, III…; its lines are
    numbered 1, 2, 3…; `Amount` is an Excel formula `=C{r}*E{r}`; each section
-   ends with a `Subtotal` row `=SUM(...)`; the sheet ends with `GRAND TOTAL`
-   summing the subtotals. Peso format `"₱"#,##0.00`, borders, frozen header,
+   ends with a `Subtotal` row `=SUM(...)`; `TOTAL MATERIALS COST` sums the
+   subtotals. Then a `PROJECT COST SUMMARY` block, rows A to G as in
+   `cost_summary`, with each rate in column E (an editable percentage) and
+   `=ROUND(base*rate,2)` formulas, ending with `GRAND TOTAL (F + G)` and the
+   cost per m² of net wall area. Peso format `"₱"#,##0.00`, borders, frozen header,
    sensible column widths, landscape, fit to one page wide. Footer note:
    quantities are estimates and must be checked by a licensed engineer.
 2. **`Materials Summary`**: the `materials` table (Qty, Unit, Unit Cost, Amount

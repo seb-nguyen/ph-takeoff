@@ -75,15 +75,28 @@ mortar_class = "B"          # [Practice] Class B (1:3) for plaster. VERIFY (some
 # -----------------------------------------------------------------------------
 # CHB wall reinforcement
 # -----------------------------------------------------------------------------
-# [Fajardo] Table 2-4 gives metres of bar per m2 of CHB wall, laps included:
-#   vertical @ 0.40 m -> 2.93   @ 0.60 m -> 2.13   @ 0.80 m -> 1.60
-#   horizontal every 2 courses -> 2.70   3 courses -> 1.80   4 courses -> 1.35
+# [Fajardo] Table 2-4 gives metres of bar per m2 of CHB wall, laps included.
+# The two option tables below are that table; the app lets the user pick a
+# spacing, and the *_m_per_m2 values are the defaults (they must match the
+# default spacing's row; a test checks it).
 [rebar]
 diameter_mm = 10            # [Practice] 10 mm deformed bars are standard for residential CHB walls. VERIFY with the structural plans.
 bar_length_m = 6.0          # [Practice] Commercial length sold in PH hardware stores (7.5, 9, 12 m also exist).
-vertical_m_per_m2 = 2.13    # [Fajardo] Table 2-4, vertical bars @ 0.60 m on centre. VERIFY spacing with the plans.
-horizontal_m_per_m2 = 1.80  # [Fajardo] Table 2-4, horizontal bars every 3rd course (0.60 m). VERIFY spacing with the plans.
+vertical_spacing = "0.60"   # [Practice] Default vertical bar spacing (m), a key of vertical_options. VERIFY spacing with the plans.
+horizontal_every = "3"      # [Practice] Default: a horizontal bar every 3rd course (0.60 m), a key of horizontal_options. VERIFY
+vertical_m_per_m2 = 2.13    # [Fajardo] Table 2-4, vertical bars @ 0.60 m on centre.
+horizontal_m_per_m2 = 1.80  # [Fajardo] Table 2-4, horizontal bars every 3rd course.
 waste = 0.05                # [Practice] 5% cutting allowance on top of the lap-inclusive table values. VERIFY
+
+[rebar.vertical_options]    # [Fajardo] Table 2-4: m of vertical bar per m2 of wall, by bar spacing (m).
+"0.40" = 2.93
+"0.60" = 2.13
+"0.80" = 1.60
+
+[rebar.horizontal_options]  # [Fajardo] Table 2-4: m of horizontal bar per m2 of wall, by "a bar every N courses".
+"2" = 2.70
+"3" = 1.80
+"4" = 1.35
 
 # -----------------------------------------------------------------------------
 # Concrete mixes: materials per 1 m3 of concrete (40 kg bags)
@@ -126,6 +139,18 @@ concrete_class = "A"        # [Practice] Class A (1:2:4) for footings. VERIFY
 # -----------------------------------------------------------------------------
 [openings]
 cluster_tolerance_m = 0.20  # [Practice] Entities on an opening layer closer than this are one opening (e.g. a door leaf + its swing arc, or a window's 3 parallel lines).
+
+# -----------------------------------------------------------------------------
+# Project cost: labor and markups on top of the materials (editable in the app)
+# -----------------------------------------------------------------------------
+# A = materials, B = labor = labor_pct x A, C = direct cost = A + B,
+# D = contingency = contingency_pct x C, E = overhead and profit = overhead_profit_pct x C,
+# F = subtotal = C + D + E, G = VAT = vat_pct x F, total = F + G. Each amount is rounded to centavos.
+[markups]
+labor_pct = 40.0            # [Practice] Labor is commonly taken as 30-50% of the materials cost in PH estimates. VERIFY against a local labor rate per m2.
+contingency_pct = 5.0       # [Practice] 5-10% for unforeseen items.
+overhead_profit_pct = 10.0  # [Practice] Contractor's overhead, supervision and profit. Use 0 for work by the owner's own crew.
+vat_pct = 12.0              # [BIR] 12% VAT on a VAT-registered contractor's price. Use 0 otherwise.
 
 # -----------------------------------------------------------------------------
 # Bill of materials items and DEFAULT unit prices (PHP)

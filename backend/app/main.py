@@ -12,10 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 
-from .bom import BomLine, compute_bom, summarize
+from .bom import BomLine, compute_bom, cost_summary, summarize
 from .dxf_reader import Drawing, read_dxf
 from .excel import build_workbook
-from .factors import load_factors
+from .factors import current_specs, load_factors, with_overrides
 from .models import Settings, Units
 from .takeoff import Takeoff, compute_takeoff, polyline_length
 
@@ -67,6 +67,15 @@ def defaults():
             {"code": code, "label": s["label"], "thickness_m": s["thickness_m"]}
             for code, s in FACTORS["chb"]["sizes"].items()
         ],
+        # The project specs and markups as factors.toml sets them, and the choices for each.
+        "specs": current_specs(FACTORS),
+        "markups": FACTORS["markups"],
+        "spec_options": {
+            "mortar_classes": [{"code": c, "mix": m["mix"]} for c, m in FACTORS["mortar"]["classes"].items()],
+            "concrete_classes": [{"code": c, "mix": m["mix"]} for c, m in FACTORS["concrete"]["classes"].items()],
+            "rebar_vertical_spacings": list(FACTORS["rebar"]["vertical_options"]),
+            "rebar_horizontal_every": list(FACTORS["rebar"]["horizontal_options"]),
+        },
     }
 
 
@@ -112,7 +121,8 @@ def parse(file: UploadFile, units: Units = Form("auto")):
 
 @app.post("/api/estimate")
 def estimate(file: UploadFile, settings: str = Form(...)):
-    _, drawing, takeoff, lines = _run(file, settings)
+    _, drawing, takeoff, lines, factors = _run(file, settings)
+    net_area = sum(w.net_area_m2 for w in takeoff.walls)
     return {
         "units": drawing.units,
         "walls": [{k: _round3(v) for k, v in asdict(w).items()} for w in takeoff.walls],
@@ -126,30 +136,36 @@ def estimate(file: UploadFile, settings: str = Form(...)):
         "bom": [asdict(line) for line in lines],
         "materials": [{k: v for k, v in asdict(m).items() if k != "section"} for m in summarize(lines)],
         "totals": {
-            "net_wall_area_m2": _round3(sum(w.net_area_m2 for w in takeoff.walls)),
+            "net_wall_area_m2": _round3(net_area),
             "grand_total": round(sum(line.amount for line in lines), 2),
         },
+        "cost_summary": cost_summary(sum(line.amount for line in lines), factors["markups"], net_area),
         "warnings": takeoff.warnings,
     }
 
 
 @app.post("/api/export")
 def export(file: UploadFile, settings: str = Form(...)):
-    s, _, takeoff, lines = _run(file, settings)
+    s, _, takeoff, lines, factors = _run(file, settings)
     filename = file.filename or "drawing.dxf"
-    xlsx = build_workbook(takeoff, lines, summarize(lines), s, FACTORS, filename)
+    xlsx = build_workbook(takeoff, lines, summarize(lines), s, factors, filename)
     # Keep the header ASCII-safe (Starlette encodes headers as latin-1).
     stem = re.sub(r"[^\w .-]", "_", Path(filename).stem, flags=re.ASCII) or "drawing"
     return Response(xlsx, media_type=XLSX,
                     headers={"Content-Disposition": f'attachment; filename="{stem}-estimate.xlsx"'})
 
 
-def _run(file: UploadFile, raw_settings: str) -> tuple[Settings, Drawing, Takeoff, list[BomLine]]:
-    """Shared by estimate and export: validate settings, read the DXF, compute."""
+def _run(file: UploadFile, raw_settings: str) -> tuple[Settings, Drawing, Takeoff, list[BomLine], dict]:
+    """Shared by estimate and export: validate settings, read the DXF, compute.
+    Also returns the factors used: factors.toml with the request's specs and markups."""
     settings = _parse_settings(raw_settings)
+    try:
+        factors = with_overrides(FACTORS, settings)
+    except ValueError as e:
+        raise HTTPException(400, f"Invalid settings: {e}") from e
     drawing = _read_drawing(file, settings.units)
-    takeoff = compute_takeoff(drawing.polylines, settings, FACTORS)
-    return settings, drawing, takeoff, compute_bom(takeoff, settings, FACTORS)
+    takeoff = compute_takeoff(drawing.polylines, settings, factors)
+    return settings, drawing, takeoff, compute_bom(takeoff, settings, factors), factors
 
 
 def _parse_settings(raw: str) -> Settings:
