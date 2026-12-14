@@ -354,7 +354,11 @@ Formulas (normative):
 - **Opening detection** (`cluster_openings`, applied per opening layer):
   polylines whose axis-aligned bounding boxes are within `tol_m` of each other
   (gap ≤ tol, transitively) form one opening. Opening width = the larger side
-  of the cluster's bounding box; centre = the bbox centre. `tol_m` comes from
+  of the cluster's bounding box; centre = the bbox centre. In a diagonal wall
+  (its direction more than 2° off both axes) the width is instead the extent
+  of the opening's points along the wall. The wall's direction at an opening
+  comes from the assigned layer's segments within 5 cm of the nearest one:
+  the direction with the most total length (the faces, not a jamb's cap). `tol_m` comes from
   `factors["openings"]["cluster_tolerance_m"]`.
 - **Opening height** = the `opening_heights` entry of its kind whose `width_m`
   is nearest its width, within `TYPE_TOLERANCE_M` = 0.03 m; else

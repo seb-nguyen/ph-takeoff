@@ -449,3 +449,61 @@ def test_region_without_wall_lines_warns(factors):
     assert t.walls[0].drawn_length_m == 0
     assert "No wall lines inside the selected area." in t.warnings
     assert "Layer 'W' was not found inside the selected area." in t.warnings
+
+
+# --- openings in diagonal walls are measured along the wall ----------------------------------------
+def rotated(polylines, degrees):
+    """The same geometry turned about the origin: lengths and widths don't change."""
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return [Polyline(p.layer, [(x * c - y * s, x * s + y * c) for x, y in p.points], p.closed) for p in polylines]
+
+
+def test_window_in_a_45_degree_wall_is_its_true_width(factors):
+    # Centreline wall along 45 degrees, 1.5 m + a 0.9 m gap + 1.6 m; the window's 3 lines are 0.10 apart.
+    u, n = (math.sqrt(0.5), math.sqrt(0.5)), (-math.sqrt(0.5), math.sqrt(0.5))
+    at = lambda t, off=0.0: (t * u[0] + off * n[0], t * u[1] + off * n[1])
+    polys = [line("W", at(0), at(1.5)), line("W", at(2.4), at(4.0)),
+             *[line("G", at(1.5, off), at(2.4, off)) for off in (-0.05, 0.0, 0.05)]]
+    s = settings([("W", "4in")], [("G", "window")], wall_mode="centerline")
+    t = compute_takeoff(polys, s, factors)
+    # the box's longer side would be (0.9 + 0.1) / sqrt(2) = 0.707; along the wall it is 0.9
+    assert t.openings[0].width_m == approx(0.9)
+    # gross 3.1 drawn + 0.9 = 4.0 x 3.0 = 12.0; minus 0.9 x 1.2 = 1.08 -> 10.92
+    assert t.walls[0].net_area_m2 == approx(10.92)
+
+
+# A horizontal double-line wall, faces y = 0 and 0.15 stopped at a 0.9 m door from x = 2.0 to 2.9,
+# with end caps across the wall at both jambs and the door swinging into +y.
+DOOR_SCENE = [
+    line("W", (0, 0), (2, 0)), line("W", (2.9, 0), (5, 0)),
+    line("W", (0, 0.15), (2, 0.15)), line("W", (2.9, 0.15), (5, 0.15)),
+    line("W", (2, 0), (2, 0.15)), line("W", (2.9, 0), (2.9, 0.15)),
+    *door("D", (2.0, 0.15), 0.9),
+]
+
+
+def test_door_in_a_rotated_double_line_wall_keeps_its_width_and_span(factors):
+    s = settings([("W", "6in")], [("D", "door")], wall_mode="double_line")
+    flat = compute_takeoff(DOOR_SCENE, s, factors).openings[0]
+    assert flat.width_m == approx(0.9)
+    turned = compute_takeoff(rotated(DOOR_SCENE, 30), s, factors).openings[0]
+    assert (turned.width_m, turned.thickness) == approx((0.9, 0.15))
+    # the span is the flat one turned by 30 degrees: on the centreline y = 0.075, x 2.0 to 2.9
+    expected = rotated([line("x", (2.0, 0.075), (2.9, 0.075))], 30)[0].points
+    assert sorted([*turned.span[0], *turned.span[1]]) == approx(sorted([*expected[0], *expected[1]]))
+
+
+def test_span_follows_the_faces_not_the_end_cap_it_touches(factors):
+    # The caps at the jambs touch the door's box as closely as the faces do; the wall runs along x.
+    s = settings([("W", "6in")], [("D", "door")], wall_mode="double_line")
+    o = compute_takeoff(DOOR_SCENE, s, factors).openings[0]
+    assert sorted(o.span) == [approx((2.0, 0.075)), approx((2.9, 0.075))]
+
+
+def test_bifold_door_touching_only_the_wall_across_its_end(factors):
+    # A closet bifold: zigzag leaves 0.8 m along y and 0.3 m deep, in a gap of a vertical wall whose
+    # faces stop 0.1 m short; the one wall line touching it runs along x across the opening's end.
+    leaves = [line("D", (0.0, 0.0), (0.3, 0.2), (0.0, 0.4), (0.3, 0.6), (0.0, 0.8))]
+    walls = [line("W", (-0.5, 0.85), (0.5, 0.85)), line("W", (0.0, -2.0), (0.0, -0.1))]
+    s = settings([("W", "4in")], [("D", "door")], wall_mode="centerline")
+    assert compute_takeoff(walls + leaves, s, factors).openings[0].width_m == approx(0.8)

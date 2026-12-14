@@ -80,6 +80,11 @@ def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[floa
 
 def _cluster_boxes(polylines: list[Polyline], tol_m: float) -> list[tuple[float, float, float, float]]:
     """Bounding box of each opening (see cluster_openings)."""
+    return [_bbox(points) for points in _clusters(polylines, tol_m)]
+
+
+def _clusters(polylines: list[Polyline], tol_m: float) -> list[list[Point]]:
+    """The points of each opening (see cluster_openings)."""
     boxes = [_bbox(p.points) for p in polylines]
     parent = list(range(len(boxes)))  # union-find forest
 
@@ -104,7 +109,7 @@ def _cluster_boxes(polylines: list[Polyline], tol_m: float) -> list[tuple[float,
     groups: dict[int, list[Point]] = defaultdict(list)
     for i, p in enumerate(polylines):
         groups[root(i)].extend(p.points)
-    return [_bbox(points) for points in groups.values()]
+    return list(groups.values())
 
 
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff:
@@ -150,16 +155,21 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
     tol = factors["openings"]["cluster_tolerance_m"]
     openings = []
     for sel in settings.opening_layers:
-        for box in _cluster_boxes(by_layer.get(sel.layer, []), tol):
-            x0, y0, x1, y1 = box
+        for points in _clusters(by_layer.get(sel.layer, []), tol):
+            box = x0, y0, x1, y1 = _bbox(points)
             center = ((x0 + x1) / 2, (y0 + y1) / 2)
             nearest = min(wall_segments, default=None, key=lambda ws: (
                 round(_box_distance(box, *ws[1]), 3), _distance_to_segment(center, *ws[1])))
             wall_layer = nearest[0] if nearest else None  # None: no wall layer to subtract from
             span = thickness = None
-            if nearest:
-                span, thickness = _span(box, nearest, wall_segments, chb_thickness[wall_layer])
+            # The longer side of the box: right for any opening in a horizontal or vertical wall,
+            # even where the only wall line touching it is the one across its end (a closet's bifold door).
             width = max(x1 - x0, y1 - y0)
+            if nearest:
+                ref = _wall_direction(box, nearest, wall_segments)
+                along_width, span, thickness = _span(points, (wall_layer, ref), wall_segments, chb_thickness[wall_layer])
+                if _is_diagonal(ref):  # the box of an opening in a diagonal wall overstates it
+                    width = along_width
             # An opening can't be taller than the wall it is in.
             height = min(_opening_height(sel.kind, width, settings), wall_height.get(wall_layer, settings.wall_height_m))
             openings.append(Opening(sel.layer, sel.kind, width, height, center, wall_layer, span, thickness))
@@ -223,19 +233,47 @@ def opening_schedule(openings: list[Opening]) -> list[OpeningType]:
     return types
 
 
-def _span(box, nearest, wall_segments, chb_m: float) -> tuple[tuple[Point, Point] | None, float | None]:
-    """The opening's gap on the centreline of its wall, and the wall's thickness
-    there. The faces are the layer's segments parallel to the nearest one,
-    within a wall thickness of it and alongside the opening (1 m either way, so
-    faces stopped at the jambs still count)."""
+def _is_diagonal(seg: tuple[Point, Point]) -> bool:
+    """More than 2 degrees off both drawing axes."""
+    (a, b) = seg
+    length = math.dist(a, b)
+    return bool(length) and min(abs(b[0] - a[0]), abs(b[1] - a[1])) / length > math.sin(math.radians(2))
+
+
+def _wall_direction(box, nearest, wall_segments) -> tuple[Point, Point]:
+    """The segment that gives the wall's direction at an opening. The nearest
+    segment can be a jamb's end cap, square to the wall; so of the layer's
+    segments touching the opening (within 5 cm of the nearest), take the
+    direction with the most length (the faces stopped at the jambs) and its
+    longest segment."""
+    layer, seg = nearest
+    reach = _box_distance(box, *seg) + 0.05
+    touching = [s for other, s in wall_segments
+                if other == layer and math.dist(*s) > 0 and _box_distance(box, *s) <= reach]
+    if not touching:
+        return seg
+
+    def weight(s):
+        return sum(math.dist(*t) for t in touching if _abs_cos(s, t) > 0.99), math.dist(*s)
+    return max(touching, key=weight)
+
+
+def _span(points: list[Point], nearest, wall_segments, chb_m: float) -> tuple[float, tuple[Point, Point] | None, float | None]:
+    """The opening's width measured along its wall, its gap on the wall's
+    centreline, and the wall's thickness there. The width is the extent of
+    the opening's points along the wall, true in a diagonal wall too (a door's
+    swing projects onto its width). The faces are the
+    layer's segments parallel to the given one, within a wall thickness of it
+    and alongside the opening (1 m either way, so faces stopped at the jambs
+    still count)."""
     layer, (a, b) = nearest
     length = math.dist(a, b)
     if not length:  # a repeated vertex has no direction
-        return None, None
+        x0, y0, x1, y1 = _bbox(points)
+        return max(x1 - x0, y1 - y0), None, None
     ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
     nx, ny = -uy, ux
-    x0, y0, x1, y1 = box
-    along = [(x - a[0]) * ux + (y - a[1]) * uy for x in (x0, x1) for y in (y0, y1)]
+    along = [(x - a[0]) * ux + (y - a[1]) * uy for x, y in points]
     tmin, tmax = min(along), max(along)
     offsets = [0.0]
     for other, (c, d) in wall_segments:
@@ -250,7 +288,7 @@ def _span(box, nearest, wall_segments, chb_m: float) -> tuple[tuple[Point, Point
     else:
         mid, thickness = (min(offsets) + max(offsets)) / 2, max(offsets) - min(offsets)
     ends = tuple((a[0] + t * ux + mid * nx, a[1] + t * uy + mid * ny) for t in (tmin, tmax))
-    return ends, thickness
+    return tmax - tmin, ends, thickness
 
 
 def _face_length(polylines: list[Polyline], cap_m: float) -> float:
