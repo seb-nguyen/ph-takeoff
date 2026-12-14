@@ -10,6 +10,7 @@ UNIT_SCALE = {"mm": 0.001, "cm": 0.01, "m": 1.0, "in": 0.0254, "ft": 0.3048}
 INSUNITS = {1: "in", 2: "ft", 4: "mm", 5: "cm", 6: "m"}  # DXF $INSUNITS codes we accept
 SUPPORTED = {"LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}
 MAX_DEVIATION_M = 0.01  # curves are flattened to within 1 cm of the true shape
+MAX_EXTENT_M = 10_000.0  # larger than any building site; guards the flattening above
 BINARY_SENTINEL = b"AutoCAD Binary DXF\r\n\x1a\x00"
 
 
@@ -53,6 +54,14 @@ def read_dxf(data: bytes, units: str = "auto") -> Drawing:
         units, source = _guess_units(paths), "guessed"
 
     scale = UNIT_SCALE[units]
+    # Refuse absurd extents before flattening: one arc with a huge radius
+    # would otherwise be split into billions of points and exhaust memory.
+    size = path.bbox(p for _, p in paths).size
+    if max(size.x, size.y) * scale > MAX_EXTENT_M:
+        raise ValueError(
+            f"The drawing is over {MAX_EXTENT_M / 1000:.0f} km across, which is not a floor plan. "
+            "Check the drawing units or remove stray far-away objects."
+        )
     polylines = []
     for layer, p in paths:
         # The flattening tolerance is in drawing units, so convert the 1 cm limit.
@@ -90,6 +99,10 @@ def _primitives(entities, parent_layer):
             layer = parent_layer
         kind = e.dxftype()
         if kind == "INSERT":
+            # A MINSERT is a grid of copies; virtual_entities() alone gives only the first.
+            for copy in e.multi_insert() if e.mcount > 1 else [e]:
+                yield from _primitives(copy.virtual_entities(), layer)
+        elif kind == "MLINE":  # AutoCAD's multiline, a common way to draw double-line walls
             yield from _primitives(e.virtual_entities(), layer)
         elif kind in SUPPORTED and not (kind == "POLYLINE" and (e.is_polygon_mesh or e.is_poly_face_mesh)):
             yield layer, e
