@@ -348,9 +348,9 @@ PH Takeoff is a focused MVP. Know these limits before you trust a number:
   height within a layer, or multi-storey buildings.
 - **Openings are found by clustering geometry** on the opening layers.
   Openings that touch, or sit within 0.20 m of each other, merge into one
-  (e.g. a door beside a window on the same layer). Widths come from
-  axis-aligned bounding boxes, so openings in walls that are not horizontal
-  or vertical on the drawing are measured inaccurately.
+  (e.g. a door beside a window on the same layer). In horizontal and
+  vertical walls the width is the longer side of the opening's bounding box;
+  in diagonal walls it is measured along the wall.
 - **Each opening is assigned to the wall layer nearest its center.** If an
   opening sits near a junction of two wall layers with different CHB sizes,
   it may be subtracted from the wrong one.
