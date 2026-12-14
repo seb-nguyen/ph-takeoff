@@ -1,0 +1,381 @@
+:root {
+  --bg: #f3f4f6;
+  --card: #fff;
+  --border: #dde1e6;
+  --input-border: #b9c0c8;
+  --text: #1c2228;
+  --muted: #5a6570;
+  --accent: #0e7490;
+  --accent-hover: #0b5d74;
+
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+/* Role colours: one source for the plan, the layer picker and the legend. */
+.role-ignore { --c: #c3c9d0; --w: 1px; }
+.role-wall4 { --c: #6b7280; --w: 1.5px; }
+.role-wall6 { --c: #111827; --w: 2.5px; }
+.role-door { --c: #d97706; --w: 1.5px; }
+.role-window { --c: #2563eb; --w: 1.5px; }
+
+/* ---- Page layout ---- */
+
+.app-header {
+  padding: 18px 24px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.4rem;
+  color: var(--accent);
+}
+
+.app-header p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 480px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px 24px;
+}
+
+.layout > .banner,
+.layout > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* minmax(0, 1fr): a wide table must scroll inside its card, not widen the page. */
+.column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
+}
+
+.column > .banner,
+.column > p {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+}
+
+.app-footer {
+  padding: 8px 24px 28px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.card h2 {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.placeholder {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--input-border);
+  border-radius: 8px;
+}
+
+.banner {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid;
+}
+
+.banner.info { background: #ecf6f9; border-color: #b6dbe5; color: #0b4f62; }
+.banner.warn { background: #fff7e6; border-color: #f2d38e; color: #6b4a00; padding-left: 32px; }
+.banner.error {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fdeeee;
+  border-color: #efb4b4;
+  color: #8a1c1c;
+}
+
+/* ---- Forms ---- */
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.form .full {
+  grid-column: 1 / -1;
+}
+
+.form label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.check input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.check small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+input[type='text'],
+input[type='number'],
+select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+input[type='file'] {
+  font-size: 0.9rem;
+}
+
+select.role {
+  border-left: 6px solid var(--c);
+}
+
+button {
+  padding: 7px 14px;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+button.link {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+/* ---- Tables ---- */
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+thead th {
+  background: #f6f7f9;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+tfoot th,
+tfoot td {
+  font-weight: 600;
+  border-bottom: 0;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Layer names are codes like A-WALL-EXT: keep them whole and let the table scroll. */
+.layer-name {
+  white-space: nowrap;
+}
+
+.section-row th,
+.section-row td {
+  padding-top: 12px;
+  font-weight: 600;
+  background: #fafbfc;
+}
+
+.grand-total th,
+.grand-total td {
+  padding-top: 10px;
+  font-size: 1.05rem;
+  border-top: 2px solid var(--text);
+}
+
+input.price {
+  width: 7.5rem;
+  text-align: right;
+}
+
+/* ---- Plan preview ---- */
+
+.plan {
+  margin: 0;
+}
+
+.plan svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 70vh;
+  background: #fbfcfd;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.plan .lines {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: var(--w);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Keep lines a fixed screen width however large the drawing's units are. */
+.plan polyline,
+.plan polygon,
+.plan circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.plan .marker {
+  fill: color-mix(in srgb, var(--c) 30%, transparent);
+  stroke: var(--c);
+  stroke-width: 1.5px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 18px;
+  border-top: calc(var(--w) + 1px) solid var(--c);
+}
+
+.swatch-dot {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+}
+
+.card .banner.warn {
+  margin: 0 0 12px;
+}

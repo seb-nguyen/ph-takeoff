@@ -1,0 +1,266 @@
+import { useEffect, useState } from 'react'
+import * as api from './api.js'
+import LayerTable from './LayerTable.jsx'
+import PlanPreview from './PlanPreview.jsx'
+import Results from './Results.jsx'
+import SettingsForm from './SettingsForm.jsx'
+import { guessRole, layerSettings } from './roles.js'
+
+const PRICES_KEY = 'ph-takeoff:prices'
+
+const UNITS_SOURCE = {
+  header: 'read from the file',
+  guessed: 'guessed from the drawing size, check it in Settings',
+  user: 'set by you',
+}
+
+// A contractor's own unit prices survive reloads. Unreadable storage just
+// means starting again from the default prices.
+function savedPrices() {
+  try {
+    return JSON.parse(localStorage.getItem(PRICES_KEY)) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+export default function App() {
+  const [defaults, setDefaults] = useState(null) // GET /api/defaults
+  const [settings, setSettings] = useState(null) // the form; layers and prices are added at send time
+  const [prices, setPrices] = useState(savedPrices) // code -> price as typed, only the ones the user changed
+  const [samples, setSamples] = useState([])
+  const [file, setFile] = useState(null) // the DXF, re-sent with every call (stateless API)
+  const [plan, setPlan] = useState(null) // POST /api/parse result
+  const [roles, setRoles] = useState({}) // layer name -> role value from roles.js
+  const [estimate, setEstimate] = useState(null) // POST /api/estimate result
+  const [exporting, setExporting] = useState(false)
+  const [error, setError] = useState('')
+  const [slowRequests, setSlowRequests] = useState(0)
+
+  const defaultPrices = Object.fromEntries((defaults?.items ?? []).map((i) => [i.code, i.unit_price]))
+  const priceOverrides = Object.fromEntries(Object.entries(prices).map(([code, v]) => [code, Math.max(0, Number(v) || 0)]))
+  const unitPrices = { ...defaultPrices, ...priceOverrides }
+  const layers = plan && layerSettings(plan.layers, roles)
+  const hasWalls = Boolean(layers?.wall_layers.length)
+  // As a string, the request body is an effect dependency that only changes
+  // when a value inside it really changed.
+  const settingsJson = settings && layers ? JSON.stringify({ ...settings, ...layers, prices: priceOverrides }) : ''
+
+  // Every request goes through here, so all errors land in one banner and a
+  // slow one (the free backend host sleeps when idle) shows the wake-up note.
+  // An error stays up until a later request succeeds or the user dismisses it.
+  // Resolves to the result, or to undefined on failure / abort.
+  function call(request) {
+    let slow = false
+    const timer = setTimeout(() => {
+      slow = true
+      setSlowRequests((n) => n + 1)
+    }, 4000)
+    return request()
+      .then((result) => {
+        setError('')
+        return result
+      })
+      .catch((err) => {
+        if (err.name !== 'AbortError') setError(err.message)
+      })
+      .finally(() => {
+        clearTimeout(timer)
+        if (slow) setSlowRequests((n) => n - 1)
+      })
+  }
+
+  function loadFile(newFile) {
+    setFile(newFile)
+    setPlan(null)
+    setRoles({})
+    setEstimate(null)
+  }
+
+  function loadSample(name) {
+    call(() => api.getSample(name)).then((sample) => sample && loadFile(sample))
+  }
+
+  useEffect(() => {
+    call(api.getDefaults).then((d) => {
+      if (!d) return
+      setDefaults(d)
+      setSettings(d.settings)
+    })
+    call(api.getSamples).then((r) => r && setSamples(r.samples))
+    // ?sample=<name> loads a sample on page load (used for the README screenshot).
+    const sample = new URLSearchParams(window.location.search).get('sample')
+    if (sample) loadSample(sample)
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem(PRICES_KEY, JSON.stringify(prices))
+  }, [prices])
+
+  // Parse on a new file, and again when the units change (they scale everything).
+  const units = settings?.units
+  useEffect(() => {
+    if (!file || !units) return
+    const controller = new AbortController()
+    call(() => api.parsePlan(file, units, controller.signal)).then((result) => {
+      if (controller.signal.aborted) return
+      if (!result) {
+        loadFile(null) // unreadable file: back to the empty state, the banner says why
+        return
+      }
+      setPlan(result)
+      // Keep roles the user already chose (a units change keeps layer names).
+      setRoles((prev) => Object.fromEntries(result.layers.map((l) => [l.name, prev[l.name] ?? guessRole(l.name)])))
+    })
+    return () => controller.abort()
+  }, [file, units])
+
+  // Re-estimate shortly after the last change; the abort drops any older
+  // request still in flight so a late response can't overwrite a newer one.
+  useEffect(() => {
+    if (!hasWalls) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      const result = await call(() => api.getEstimate(file, settingsJson, controller.signal))
+      if (result) setEstimate(result)
+    }, 400)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [file, settingsJson, hasWalls])
+
+  async function downloadExcel() {
+    setExporting(true)
+    const result = await call(() => api.exportExcel(file, settingsJson))
+    setExporting(false)
+    if (!result) return
+    const url = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = result.name
+    link.click()
+    // Revoke on the next tick: revoking synchronously can cancel the download in some browsers.
+    setTimeout(() => URL.revokeObjectURL(url))
+  }
+
+  const shownEstimate = hasWalls ? estimate : null
+
+  return (
+    <>
+      <header className="app-header">
+        <h1>PH Takeoff</h1>
+        <p>Upload a DXF floor plan, tag its wall and opening layers, and get a CHB bill of materials with a peso cost estimate.</p>
+      </header>
+
+      <main className="layout">
+        {slowRequests > 0 && (
+          <p className="banner info" role="status">
+            Waking up the server (free hosting sleeps when idle, up to ~1 minute)…
+          </p>
+        )}
+        {error && (
+          <div className="banner error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="link" onClick={() => setError('')} aria-label="Dismiss error">
+              ×
+            </button>
+          </div>
+        )}
+
+        {!settings ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <>
+            <div className="column">
+              <section className="card">
+                <h2>1. Load a floor plan</h2>
+                <div className="form">
+                  <label className="full">
+                    Upload a DXF file
+                    <input
+                      type="file"
+                      accept=".dxf"
+                      onChange={(e) => {
+                        const chosen = e.target.files[0]
+                        e.target.value = '' // so picking the same file again still triggers a reload
+                        if (chosen) loadFile(chosen)
+                      }}
+                    />
+                  </label>
+                  {samples.length > 0 && (
+                    <label className="full">
+                      Or try a sample
+                      <select value="" onChange={(e) => e.target.value && loadSample(e.target.value)}>
+                        <option value="">Choose a sample plan…</option>
+                        {samples.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {plan && (
+                  <p className="muted">
+                    <strong>{plan.filename}</strong>: {plan.layers.length} layers, units {plan.units} (
+                    {UNITS_SOURCE[plan.units_source]}).
+                  </p>
+                )}
+              </section>
+
+              <section className="card">
+                <h2>2. Assign layer roles</h2>
+                {plan ? (
+                  <>
+                    <p className="muted">Roles were guessed from the layer names. Change any that are wrong.</p>
+                    <LayerTable layers={plan.layers} roles={roles} onChange={(name, role) => setRoles((r) => ({ ...r, [name]: role }))} />
+                  </>
+                ) : (
+                  <p className="muted">The drawing's layers will be listed here.</p>
+                )}
+              </section>
+
+              <section className="card">
+                <h2>3. Settings</h2>
+                <SettingsForm settings={settings} onChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))} />
+              </section>
+            </div>
+
+            <div className="column">
+              <section className="card">
+                <h2>Floor plan</h2>
+                {plan ? (
+                  <PlanPreview plan={plan} roles={roles} openings={shownEstimate?.openings} />
+                ) : (
+                  <p className="placeholder">
+                    {file ? `Reading ${file.name}…` : 'Upload a DXF floor plan or try a sample to see it here.'}
+                  </p>
+                )}
+              </section>
+
+              {plan && !hasWalls && (
+                <p className="banner info">Set at least one layer to a wall role to get the bill of materials and cost estimate.</p>
+              )}
+              {hasWalls && !shownEstimate && !error && <p className="muted">Calculating the estimate…</p>}
+              {shownEstimate && (
+                <Results
+                  estimate={shownEstimate}
+                  prices={prices}
+                  unitPrices={unitPrices}
+                  onPriceChange={(code, value) => setPrices((p) => ({ ...p, [code]: value }))}
+                  onResetPrices={() => setPrices({})}
+                  onExport={downloadExcel}
+                  exporting={exporting}
+                />
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      <footer className="app-footer">
+        Quantities are estimates for planning. Have them checked by a licensed engineer before ordering materials.
+      </footer>
+    </>
+  )
+}
