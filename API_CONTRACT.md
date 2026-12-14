@@ -103,7 +103,8 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   "openings": [
     {
       "layer": "A-DOOR", "kind": "door", "width_m": 0.9, "height_m": 2.1,
-      "area_m2": 1.89, "wall_layer": "A-WALL-EXT", "center": [2.0, 0.07]
+      "area_m2": 1.89, "wall_layer": "A-WALL-EXT", "center": [2.0, 0.07],
+      "span": [[1.55, 0.075], [2.45, 0.075]], "thickness_m": 0.15
     }
   ],
   "bom": [
@@ -125,6 +126,10 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   Numbers rounded to 3 decimals for output (calculations use full precision).
 - `openings`: one entry per detected opening (3.2). `wall_layer` is `null` if
   no wall layer is selected.
+- `span`: the opening's gap as a segment `[[x0, y0], [x1, y1]]` on its wall's
+  centreline (m); `thickness_m`: the wall's thickness there (drawn face
+  distance, or the CHB thickness if only one line is drawn). Both `null` when
+  `wall_layer` is.
 - `bom`: lines grouped by section, in the section order of 3.4. Lines with
   quantity 0 are omitted.
 - `materials`: `bom` aggregated by `code`, in order of first appearance;
@@ -163,6 +168,12 @@ class OpeningLayer(BaseModel):
     layer: str
     kind: Literal["door", "window"]
 
+class Region(BaseModel):            # metres, same space as /api/parse geometry
+    min_x: float
+    min_y: float
+    max_x: float                     # must be > min_x
+    max_y: float                     # must be > min_y
+
 class Settings(BaseModel):
     project_name: str = Field("Untitled project", max_length=200)
     units: Units = "auto"
@@ -176,10 +187,12 @@ class Settings(BaseModel):
     plaster_faces: int = Field(2, ge=0, le=2)
     include_footing: bool = True
     prices: dict[str, float] = {}   # code -> PHP per unit; missing codes use factors.toml
+    region: Region | None = None    # only count geometry inside this area; None = whole drawing
 ```
 - Negative prices are rejected (`400`/`422`).
 - Unknown price codes are ignored.
 - Wall thickness is set by `chb_size` (4in = 100 mm, 6in = 150 mm).
+- `region`: a polyline (on any layer) is counted when its bounding-box centre is inside the region, edges included; an empty or inverted region is `400`. If no selected wall layer has lines inside it, a warning says so.
 
 ---
 
@@ -229,6 +242,8 @@ class Opening:
     height_m: float
     center: tuple[float, float]
     wall_layer: str | None
+    span: tuple[tuple[float, float], tuple[float, float]] | None = None
+    thickness: float | None = None
     @property
     def area_m2(self) -> float: return self.width_m * self.height_m
 

@@ -11,7 +11,7 @@ import math
 from pytest import approx
 
 from app.dxf_reader import Polyline
-from app.models import OpeningLayer, Settings, WallLayer
+from app.models import OpeningLayer, Region, Settings, WallLayer
 from app.takeoff import cluster_openings, compute_takeoff, polyline_length
 
 TOL = 0.20  # factors["openings"]["cluster_tolerance_m"]
@@ -329,6 +329,7 @@ def test_no_wall_layers_leaves_openings_unassigned_with_warning(factors):
     assert len(t.openings) == 1
     assert t.openings[0].wall_layer is None
     assert t.openings[0].width_m == approx(0.9)
+    assert (t.openings[0].span, t.openings[0].thickness) == (None, None)
     assert t.warnings
 
 
@@ -383,3 +384,67 @@ def test_implausible_plan_size_warns_about_units(factors):
     big = [line("W", (0, 0), (5000, 0))]
     t = compute_takeoff(big, settings([("W", "4in")], wall_mode="centerline"), factors)
     assert any("drawing units" in w for w in t.warnings)
+
+
+# --- span: the opening's gap on the wall centreline, for the 3D view ---------------
+def test_span_of_a_window_in_a_double_line_wall_is_on_the_centreline(factors):
+    # Faces 0.17 apart (6" CHB plus plaster), stopped at a 1.2 m window from x = 2.0 to 3.2.
+    polys = [
+        line("W", (0, 0), (2, 0)), line("W", (3.2, 0), (5, 0)),
+        line("W", (0, 0.17), (2, 0.17)), line("W", (3.2, 0.17), (5, 0.17)),
+        line("W", (0, 3), (5, 3)),  # the far wall of the room: parallel, but not a face of this one
+        *window("G", (2.0, 0.085), (3.2, 0.085), thickness=0.17),
+    ]
+    s = settings([("W", "6in")], [("G", "window")], wall_mode="double_line")
+    o = compute_takeoff(polys, s, factors).openings[0]
+    # midway between the faces y = 0.085; runs the window width; thickness = face distance
+    assert [*o.span[0], *o.span[1]] == approx((2.0, 0.085, 3.2, 0.085))
+    assert o.thickness == approx(0.17)
+
+
+def test_span_of_a_door_with_its_swing_in_a_vertical_wall(factors):
+    # Faces x = 0 and x = 0.15, stopped at a 0.9 m door from y = 2.0 to 2.9 swinging into +x.
+    polys = [
+        line("W", (0, 0), (0, 2)), line("W", (0, 2.9), (0, 5)),
+        line("W", (0.15, 0), (0.15, 2)), line("W", (0.15, 2.9), (0.15, 5)),
+        *door("D", (0.15, 2.0), 0.9),
+    ]
+    s = settings([("W", "6in")], [("D", "door")], wall_mode="double_line")
+    o = compute_takeoff(polys, s, factors).openings[0]
+    # the swing pokes 0.9 m into the room, but the span is the door width on x = 0.075
+    assert [*o.span[0], *o.span[1]] == approx((0.075, 2.0, 0.075, 2.9))
+    assert o.thickness == approx(0.15)
+
+
+def test_span_in_centerline_mode_is_on_the_line_with_chb_thickness(factors):
+    s = settings([("W", "4in")], [("D", "door"), ("G", "window")], wall_mode="centerline")
+    by_kind = {o.kind: o for o in compute_takeoff(WALL_WITH_GAPS + OPENINGS, s, factors).openings}
+    assert [*by_kind["door"].span[0], *by_kind["door"].span[1]] == approx((2.0, 0.0, 2.9, 0.0))
+    assert [*by_kind["window"].span[0], *by_kind["window"].span[1]] == approx((3.5, 0.0, 4.7, 0.0))
+    assert by_kind["door"].thickness == by_kind["window"].thickness == approx(0.10)  # 4" CHB
+
+# --- region: only geometry inside the area the user dragged ------------------------
+def test_region_counts_one_of_two_identical_rooms(factors):
+    # The same 4 x 3 centreline room twice, 10 m apart; centreline length 14 m each.
+    room = [line("W", (0, 0), (4, 0), (4, 3), (0, 3), closed=True),
+            line("W", (10, 0), (14, 0), (14, 3), (10, 3), closed=True)]
+    s = settings([("W", "4in")], wall_mode="centerline", region=Region(min_x=-1, min_y=-1, max_x=5, max_y=4))
+    assert compute_takeoff(room, s, factors).walls[0].drawn_length_m == approx(14.0)
+
+
+def test_region_keeps_polylines_by_bounding_box_centre(factors):
+    region = Region(min_x=0, min_y=0, max_x=10, max_y=10)
+    polys = [
+        line("W", (-4, 5), (1, 5)),   # 5 m, pokes 1 m in, centre x = -1.5: out
+        line("W", (8, 2), (12, 2)),   # 4 m, crosses the edge, centre x = 10: on the edge, in
+    ]
+    s = settings([("W", "4in")], wall_mode="centerline", region=region)
+    assert compute_takeoff(polys, s, factors).walls[0].drawn_length_m == approx(4.0)
+
+
+def test_region_without_wall_lines_warns(factors):
+    polys = [line("W", (0, 0), (4, 0))]
+    s = settings([("W", "4in")], wall_mode="centerline", region=Region(min_x=50, min_y=50, max_x=60, max_y=60))
+    t = compute_takeoff(polys, s, factors)
+    assert t.walls[0].drawn_length_m == 0
+    assert "No wall lines inside the selected area." in t.warnings

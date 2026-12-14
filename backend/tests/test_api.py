@@ -156,6 +156,9 @@ def test_estimate_simple_room():
     assert (window["layer"], window["kind"], window["wall_layer"]) == ("A-WINDOW", "window", "A-WALL")
     assert (window["width_m"], window["height_m"], window["area_m2"]) == approx((1.2, 1.2, 1.44))
     assert window["center"] == approx([2.1, 3.075], abs=0.01)
+    # spans on the 0.15 m wall's centreline; a span's direction follows the wall segment
+    assert (door["span"], door["thickness_m"]) == ([[1.0, 0.075], [1.9, 0.075]], 0.15)
+    assert (sorted(window["span"]), window["thickness_m"]) == ([[1.5, 3.075], [2.7, 3.075]], 0.15)
 
     # bom: same lines as running the backend's functions with the live factors
     f = load_factors()
@@ -262,3 +265,20 @@ def test_user_text_starting_with_equals_stays_text_in_excel():
 def test_oversized_body_is_refused_from_its_content_length():
     r = client.post("/api/parse", content=b"x", headers={"content-length": str(30 * 1024 * 1024)})
     assert r.status_code == 413
+
+# --- region ------------------------------------------------------------------------------------
+def test_region_with_max_below_min_is_rejected():
+    region = {"min_x": 5, "min_y": 0, "max_x": 1, "max_y": 10}
+    assert post("/api/estimate", {**ROOM_SETTINGS, "region": region}).status_code == 400
+
+
+def test_region_round_trips_through_estimate():
+    whole = post("/api/estimate").json()
+    around = {"min_x": -100, "min_y": -100, "max_x": 100, "max_y": 100}  # simple-room is ~4 x 3 m at the origin
+    body = post("/api/estimate", {**ROOM_SETTINGS, "region": around}).json()
+    assert (body["walls"], body["totals"]) == (whole["walls"], whole["totals"])
+
+    far = {"min_x": 500, "min_y": 500, "max_x": 501, "max_y": 501}
+    body = post("/api/estimate", {**ROOM_SETTINGS, "region": far}).json()
+    assert body["totals"]["net_wall_area_m2"] == 0
+    assert "No wall lines inside the selected area." in body["warnings"]

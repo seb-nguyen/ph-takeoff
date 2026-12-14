@@ -136,7 +136,10 @@ def _factors_sheet(ws: Worksheet, settings: Settings, factors: dict) -> None:
     """Every input behind the numbers, so the estimate can be audited."""
     _title(ws, "SETTINGS AND FACTORS USED", 2)
     r = 3
-    for heading, values in (("Settings", settings.model_dump()), ("Factors (factors.toml)", factors)):
+    reg = settings.region
+    area = f"x {reg.min_x:.2f}–{reg.max_x:.2f}, y {reg.min_y:.2f}–{reg.max_y:.2f}" if reg else "Whole drawing"
+    shown = settings.model_dump(exclude={"region"}) | {"Counted area (m)": area}
+    for heading, values in (("Settings", shown), ("Factors (factors.toml)", factors)):
         _header(ws, r, [heading, "Value"], [44, 50])
         for r, (key, value) in enumerate(_flatten(values), start=r + 1):
             _row(ws, r, [key, value])

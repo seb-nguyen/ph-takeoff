@@ -21,6 +21,8 @@ class Opening:
     height_m: float
     center: Point
     wall_layer: str | None
+    span: tuple[Point, Point] | None = None  # the gap on the wall's centreline
+    thickness: float | None = None  # wall thickness at the opening
 
     @property
     def area_m2(self) -> float:
@@ -89,6 +91,12 @@ def _cluster_boxes(polylines: list[Polyline], tol_m: float) -> list[tuple[float,
 
 
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff:
+    if r := settings.region:
+        # Bounding-box centre, not fully inside: a wall poking past the box edge still counts,
+        # a stray line reaching in from a neighbouring view doesn't.
+        boxes = [(p, _bbox(p.points)) for p in polylines]
+        polylines = [p for p, (x0, y0, x1, y1) in boxes
+                     if r.min_x <= (x0 + x1) / 2 <= r.max_x and r.min_y <= (y0 + y1) / 2 <= r.max_y]
     by_layer: dict[str, list[Polyline]] = defaultdict(list)
     for p in polylines:
         by_layer[p.layer].append(p)
@@ -98,6 +106,8 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         for sel in [*settings.wall_layers, *settings.opening_layers]
         if sel.layer not in by_layer
     ]
+    if settings.region and settings.wall_layers and not any(sel.layer in by_layer for sel in settings.wall_layers):
+        warnings.append("No wall lines inside the selected area.")
     if not settings.wall_layers:
         warnings.append("No wall layers selected: no wall quantities were computed.")
     if not settings.opening_layers:
@@ -118,6 +128,7 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         for p in by_layer.get(sel.layer, [])
         for seg in _segments(p)
     ]
+    chb_thickness = {sel.layer: factors["chb"]["sizes"][sel.chb_size]["thickness_m"] for sel in settings.wall_layers}
     tol = factors["openings"]["cluster_tolerance_m"]
     openings = []
     for sel in settings.opening_layers:
@@ -129,7 +140,11 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             nearest = min(wall_segments, default=None, key=lambda ws: (
                 round(_box_distance(box, *ws[1]), 3), _distance_to_segment(center, *ws[1])))
             wall_layer = nearest[0] if nearest else None  # None: no wall layer to subtract from
-            openings.append(Opening(sel.layer, sel.kind, max(x1 - x0, y1 - y0), height, center, wall_layer))
+            span = thickness = None
+            if nearest:
+                span, thickness = _span(box, nearest, wall_segments, chb_thickness[wall_layer])
+            openings.append(Opening(sel.layer, sel.kind, max(x1 - x0, y1 - y0), height, center, wall_layer,
+                                    span, thickness))
 
     walls = []
     for sel in settings.wall_layers:
@@ -154,6 +169,36 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             gross_area, openings_area, max(gross_area - openings_area, 0.0),
         ))
     return Takeoff(walls, openings, warnings)
+
+
+def _span(box, nearest, wall_segments, chb_m: float) -> tuple[tuple[Point, Point] | None, float | None]:
+    """The opening's gap on the centreline of its wall, and the wall's thickness
+    there. The faces are the layer's segments parallel to the nearest one,
+    within a wall thickness of it and alongside the opening (1 m either way, so
+    faces stopped at the jambs still count)."""
+    layer, (a, b) = nearest
+    length = math.dist(a, b)
+    if not length:  # a repeated vertex has no direction
+        return None, None
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    nx, ny = -uy, ux
+    x0, y0, x1, y1 = box
+    along = [(x - a[0]) * ux + (y - a[1]) * uy for x in (x0, x1) for y in (y0, y1)]
+    tmin, tmax = min(along), max(along)
+    offsets = [0.0]
+    for other, (c, d) in wall_segments:
+        if other != layer or _abs_cos((a, b), (c, d)) <= 0.99:
+            continue
+        off = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny
+        tc, td = ((p[0] - a[0]) * ux + (p[1] - a[1]) * uy for p in (c, d))
+        if abs(off) <= chb_m + END_CAP_SLACK_M and min(tc, td) <= tmax + 1.0 and max(tc, td) >= tmin - 1.0:
+            offsets.append(off)
+    if max(offsets) - min(offsets) < 0.01:  # centreline mode, or only one face drawn
+        mid, thickness = 0.0, chb_m
+    else:
+        mid, thickness = (min(offsets) + max(offsets)) / 2, max(offsets) - min(offsets)
+    ends = tuple((a[0] + t * ux + mid * nx, a[1] + t * uy + mid * ny) for t in (tmin, tmax))
+    return ends, thickness
 
 
 def _face_length(polylines: list[Polyline], cap_m: float) -> float:

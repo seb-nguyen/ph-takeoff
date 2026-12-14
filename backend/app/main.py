@@ -118,7 +118,9 @@ def estimate(file: UploadFile, settings: str = Form(...)):
         "walls": [{k: _round3(v) for k, v in asdict(w).items()} for w in takeoff.walls],
         "openings": [
             {"layer": o.layer, "kind": o.kind, "width_m": _round3(o.width_m), "height_m": _round3(o.height_m),
-             "area_m2": _round3(o.area_m2), "wall_layer": o.wall_layer, "center": [_round3(c) for c in o.center]}
+             "area_m2": _round3(o.area_m2), "wall_layer": o.wall_layer, "center": [_round3(c) for c in o.center],
+             "span": [[_round3(c) for c in p] for p in o.span] if o.span else None,
+             "thickness_m": _round3(o.thickness)}
             for o in takeoff.openings
         ],
         "bom": [asdict(line) for line in lines],

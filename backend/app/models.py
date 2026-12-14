@@ -21,6 +21,20 @@ class OpeningLayer(BaseModel):
     kind: Literal["door", "window"]
 
 
+class Region(BaseModel):
+    """Area of the drawing to count, in metres (same space as /api/parse geometry)."""
+    min_x: float
+    min_y: float
+    max_x: float
+    max_y: float
+
+    @model_validator(mode="after")
+    def not_empty(self):
+        if self.max_x <= self.min_x or self.max_y <= self.min_y:
+            raise ValueError("region max_x/max_y must be greater than min_x/min_y")
+        return self
+
+
 class Settings(BaseModel):
     project_name: str = Field("Untitled project", max_length=200)
     units: Units = "auto"
@@ -34,6 +48,7 @@ class Settings(BaseModel):
     plaster_faces: int = Field(2, ge=0, le=2)
     include_footing: bool = True
     prices: dict[str, Price] = {}  # code -> PHP per unit; missing codes use factors.toml
+    region: Region | None = None  # None: the whole drawing
 
     @model_validator(mode="after")
     def one_role_per_layer(self):
