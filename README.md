@@ -53,7 +53,13 @@ Fajardo.
 - **Layer roles.** Give each layer one role: ignore, wall 4" CHB, wall 6" CHB,
   door or window. The app pre-selects roles by guessing from common English,
   Filipino and Spanish layer names (`WALL`/`PADER`, `DOOR`/`PINTO`,
-  `WINDOW`/`BINTANA`, and so on). You can change any of them.
+  `WINDOW`/`BINTANA`, and so on). You can change any of them, and the
+  browser remembers your choice for that layer name, so the next drawing
+  from the same office starts with the right roles.
+- **Project files.** Save the drawing and every choice made about it
+  (roles, settings, specs, opening heights, prices, markups) as one
+  `.takeoff.json` file. Open it later, or send it to a colleague, and the
+  estimate comes back exactly as it was.
 - **Units** come from the DXF header (`$INSUNITS`) or are guessed from the
   drawing size. You can override them with mm, cm, m, in or ft.
 - **Wall modes:** double-line (both wall faces drawn, the architect's usual

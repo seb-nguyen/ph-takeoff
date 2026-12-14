@@ -632,3 +632,41 @@ input.pct {
   stroke-width: 0.25em;
   pointer-events: none;
 }
+
+/* ---- Project file ---- */
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+label.button {
+  display: inline-block;
+  padding: 7px 14px;
+  font-size: 1rem;
+  font-weight: 400;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--card);
+  cursor: pointer;
+}
+
+label.button:hover {
+  border-color: var(--accent);
+}
+
+label.button:focus-within {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

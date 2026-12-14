@@ -5,6 +5,7 @@ import PlanPreview from './PlanPreview.jsx'
 import Results from './Results.jsx'
 import SettingsForm from './SettingsForm.jsx'
 import SpecsForm from './SpecsForm.jsx'
+import { download, projectBlob, projectName, readProject } from './project.js'
 import { guessRole, layerSettings, sameType } from './roles.js'
 
 // three.js is big: load it only when someone opens the 3D view.
@@ -14,6 +15,22 @@ const Plan3D = lazy(() => import('./Plan3D.jsx'))
 const PRICES_KEY = 'ph-takeoff:prices'
 const SPECS_KEY = 'ph-takeoff:specs'
 const MARKUPS_KEY = 'ph-takeoff:markups'
+// Layer name -> the role the user last chose for it, in any drawing: an office
+// reuses its layer names, so the next drawing starts with the right roles.
+const LAYER_ROLES_KEY = 'ph-takeoff:layer-roles'
+const MAX_REMEMBERED_LAYERS = 1000
+
+function rememberRole(name, role) {
+  const roles = saved(LAYER_ROLES_KEY)
+  delete roles[name] // re-added last, so the oldest choices are the ones dropped
+  roles[name] = role
+  const kept = Object.entries(roles).slice(-MAX_REMEMBERED_LAYERS)
+  try {
+    localStorage.setItem(LAYER_ROLES_KEY, JSON.stringify(Object.fromEntries(kept)))
+  } catch {
+    // Storage full or blocked: the guess still works.
+  }
+}
 
 const UNITS_SOURCE = {
   header: 'read from the file',
@@ -156,7 +173,10 @@ export default function App() {
       parsedFile.current = file
       setPlan(result)
       // Keep roles the user already chose (a units change keeps layer names).
-      setRoles((prev) => Object.fromEntries(result.layers.map((l) => [l.name, prev[l.name] ?? guessRole(l.name)])))
+      const remembered = saved(LAYER_ROLES_KEY)
+      setRoles((prev) =>
+        Object.fromEntries(result.layers.map((l) => [l.name, prev[l.name] ?? remembered[l.name] ?? guessRole(l.name)])),
+      )
     })
     return () => controller.abort()
   }, [file, units])
@@ -180,14 +200,35 @@ export default function App() {
     setExporting(true)
     const result = await call(() => api.exportExcel(file, settingsJson))
     setExporting(false)
-    if (!result) return
-    const url = URL.createObjectURL(result.blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = result.name
-    link.click()
-    // Revoke on the next tick: revoking synchronously can cancel the download in some browsers.
-    setTimeout(() => URL.revokeObjectURL(url))
+    if (result) download(result.blob, result.name)
+  }
+
+  async function saveProject() {
+    const state = {
+      settings,
+      roles,
+      wall_options: wallOptions,
+      type_heights: typeHeights,
+      prices,
+      specs,
+      markups,
+    }
+    const blob = await call(() => projectBlob(file, state))
+    if (blob) download(blob, projectName(file.name))
+  }
+
+  async function openProject(jsonFile) {
+    const project = await call(() => readProject(jsonFile))
+    if (!project) return
+    loadFile(project.file)
+    // Queued after loadFile's resets, so these win; the parse keeps roles already set.
+    setSettings({ ...defaults.settings, ...project.settings })
+    setRoles(project.roles ?? {})
+    setWallOptions(project.wall_options ?? {})
+    setTypeHeights(project.type_heights ?? [])
+    setPrices(project.prices ?? {})
+    setSpecs(project.specs ?? {})
+    setMarkups(project.markups ?? {})
   }
 
   const shownEstimate = hasWalls ? estimate?.result : null
@@ -235,6 +276,25 @@ export default function App() {
                       }}
                     />
                   </label>
+                  <div className="full project-actions">
+                    <label className="button">
+                      Open project…
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        className="visually-hidden"
+                        onChange={(e) => {
+                          const chosen = e.target.files[0]
+                          e.target.value = ''
+                          if (chosen) openProject(chosen)
+                        }}
+                      />
+                    </label>
+                    <button type="button" onClick={saveProject} disabled={!plan}>
+                      Save project
+                    </button>
+                    <small className="muted">The drawing and every choice below, in one file.</small>
+                  </div>
                   {samples.length > 0 && (
                     <label className="full">
                       Or try a sample
@@ -259,13 +319,19 @@ export default function App() {
                 <h2>2. Assign layer roles</h2>
                 {plan ? (
                   <>
-                    <p className="muted">Roles were guessed from the layer names. Change any that are wrong.</p>
+                    <p className="muted">
+                      Roles were guessed from the layer names, or remembered from your earlier drawings. Change any that
+                      are wrong.
+                    </p>
                     <LayerTable
                       layers={plan.layers}
                       roles={roles}
                       wallOptions={wallOptions}
                       wallHeight={settings.wall_height_m}
-                      onChange={(name, role) => setRoles((r) => ({ ...r, [name]: role }))}
+                      onChange={(name, role) => {
+                        rememberRole(name, role)
+                        setRoles((r) => ({ ...r, [name]: role }))
+                      }}
                       onWallOption={(name, key, value) =>
                         setWallOptions((o) => ({ ...o, [name]: { ...o[name], [key]: value } }))
                       }
