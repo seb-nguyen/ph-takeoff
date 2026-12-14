@@ -13,6 +13,8 @@ export const ROLES = [
 // typical plan needs few clicks. It's only a starting point: every role can
 // be changed. Exterior walls are usually 6" CHB, interior partitions 4".
 export function guessRole(layerName) {
+  // Electrical layers like ELIGHTWALL (wall-mounted lights) say "wall" but aren't walls.
+  if (/light|lamp|elec|switch|power/i.test(layerName)) return 'ignore'
   if (/wall|pader|muro|chb/i.test(layerName)) return /ext|outer/i.test(layerName) ? 'wall6' : 'wall4'
   // "dr" / "win" only as word starts (A-DR, WIN-01), so a layer like DRAWING stays ignored.
   if (/door|pinto|puerta|(^|[^a-z])dr([^a-z]|$)/i.test(layerName)) return 'door'
