@@ -7,9 +7,9 @@ import re
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 
 from .bom import BomLine, compute_bom, summarize
@@ -24,6 +24,20 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 FACTORS = load_factors()  # read once: edit factors.toml, then restart the server
 
 app = FastAPI(title="PH Takeoff API")
+
+
+@app.middleware("http")
+async def reject_large_uploads(request: Request, call_next):
+    """Refuse oversized bodies up front: Starlette would otherwise spool the
+    whole multipart upload to disk before the endpoint's own 20 MB check runs."""
+    # shortcut: trusts Content-Length (browsers always send it); a chunked body is still capped in _read_drawing.
+    length = request.headers.get("content-length", "")
+    if length.isdigit() and int(length) > MAX_UPLOAD_BYTES + 64 * 1024:  # + room for multipart headers
+        return JSONResponse({"detail": "The file is larger than 20 MB."}, status_code=413)
+    return await call_next(request)
+
+
+# Added after the size check so CORS is the outer layer and its headers reach even a 413.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()] or ["*"],
@@ -152,6 +166,8 @@ def _read_drawing(file: UploadFile, units: str) -> Drawing:
         return read_dxf(data, units)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    except Exception as e:  # untrusted file: any ezdxf failure is the file's fault, not a server error
+        raise HTTPException(400, "This DXF file could not be processed. Try re-exporting it from your CAD program.") from e
 
 
 def _samples_dir() -> Path:
