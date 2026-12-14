@@ -1,0 +1,3 @@
+# Text files use LF in the repo; DXF samples stay byte-exact.
+* text=auto eol=lf
+*.dxf -text
