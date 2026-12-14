@@ -55,6 +55,7 @@ class WallResult:
     openings_area_m2: float
     net_area_m2: float
     footing: bool = True  # a footing runs under this layer's walls
+    wall_mode: str = "double_line"  # how this layer was measured
 
 
 @dataclass
@@ -63,6 +64,8 @@ class Takeoff:
     openings: list[Opening]
     warnings: list[str]
     opening_types: list[OpeningType] = field(default_factory=list)
+    # Wall layer -> the drawing style its geometry shows ("double_line" | "centerline"), None if unclear.
+    detected_wall_modes: dict[str, str | None] = field(default_factory=dict)
 
 
 def polyline_length(p: Polyline) -> float:
@@ -174,11 +177,19 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             height = min(_opening_height(sel.kind, width, settings), wall_height.get(wall_layer, settings.wall_height_m))
             openings.append(Opening(sel.layer, sel.kind, width, height, center, wall_layer, span, thickness))
 
+    mode_of = {sel.layer: sel.wall_mode or settings.wall_mode for sel in settings.wall_layers}
+    detected = {sel.layer: detect_wall_mode(by_layer.get(sel.layer, [])) for sel in settings.wall_layers}
+    for layer, mode in detected.items():
+        if mode and mode != mode_of[layer]:
+            effect = "half" if mode == "centerline" else "double"
+            warnings.append(f"Layer '{layer}' looks drawn {MODE_WORDS[mode]}, but is measured {MODE_WORDS[mode_of[layer]]}: "
+                            f"its walls may be counted at {effect} their length. Check its drawing style.")
+
     walls = []
     for sel in settings.wall_layers:
         height = wall_height[sel.layer]
         layer_polys = by_layer.get(sel.layer, [])
-        if settings.wall_mode == "double_line":
+        if mode_of[sel.layer] == "double_line":
             # Both faces are drawn; half the total is the centreline length.
             # End caps (jambs, wall ends) are not wall length, so leave them out.
             cap_m = factors["chb"]["sizes"][sel.chb_size]["thickness_m"] + END_CAP_SLACK_M
@@ -195,9 +206,50 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         openings_area = sum(o.area_m2 for o in own)
         walls.append(WallResult(
             sel.layer, sel.chb_size, drawn, gross_length, height,
-            gross_area, openings_area, max(gross_area - openings_area, 0.0), sel.footing,
+            gross_area, openings_area, max(gross_area - openings_area, 0.0), sel.footing, mode_of[sel.layer],
         ))
-    return Takeoff(walls, openings, warnings, opening_schedule(openings))
+    return Takeoff(walls, openings, warnings, opening_schedule(openings), detected)
+
+
+MODE_WORDS = {"double_line": "with both faces (double line)", "centerline": "as centerlines"}
+
+
+def detect_wall_mode(polylines: list[Polyline]) -> str | None:
+    """Whether a wall layer is drawn with both faces or as centerlines, from its
+    geometry: the share of its length (segments of 0.25 m or more) that has a
+    parallel line 5-40 cm away running alongside it, i.e. the wall's other
+    face. Mostly paired: double line; mostly alone: centerlines; in between,
+    or too little to judge: None."""
+    segs = [s for p in polylines for s in _segments(p) if math.dist(*s) >= 0.25]
+    total = sum(math.dist(*s) for s in segs)
+    if total < 2.0:
+        return None
+    # Each segment is filed under every 0.5 m grid cell its box covers, so a
+    # segment's partner is found by looking near its midpoint only.
+    cell = 0.5
+    grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for i, (a, b) in enumerate(segs):
+        for gx in range(math.floor(min(a[0], b[0]) / cell) - 1, math.floor(max(a[0], b[0]) / cell) + 2):
+            for gy in range(math.floor(min(a[1], b[1]) / cell) - 1, math.floor(max(a[1], b[1]) / cell) + 2):
+                grid[gx, gy].append(i)
+    paired = 0.0
+    for i, (a, b) in enumerate(segs):
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        for j in grid[math.floor(mid[0] / cell), math.floor(mid[1] / cell)]:
+            c, d = segs[j]
+            if j != i and _abs_cos((a, b), (c, d)) > 0.995 and 0.05 <= _distance_to_segment(mid, c, d) <= 0.40 \
+                    and _alongside(mid, c, d):
+                paired += math.dist(a, b)
+                break
+    share = paired / total
+    return "double_line" if share >= 0.6 else "centerline" if share <= 0.2 else None
+
+
+def _alongside(p: Point, a: Point, b: Point) -> bool:
+    """p projects onto the segment a-b itself, not past its ends."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1)
+    return 0.0 <= t <= 1.0
 
 
 def _opening_height(kind: str, width: float, settings: Settings) -> float:

@@ -429,6 +429,7 @@ export default function App() {
                   onTypeHeight={setTypeHeight}
                   onResetTypeHeights={() => setTypeHeights([])}
                   onHoverMark={setHoveredMark}
+                  onWallMode={(layer, mode) => setWallOptions((o) => ({ ...o, [layer]: { ...o[layer], wall_mode: mode } }))}
                   markups={shownMarkups}
                   markupsChanged={Object.keys(markups).length > 0}
                   onMarkupChange={(key, value) => setMarkups((m) => ({ ...m, [key]: value }))}

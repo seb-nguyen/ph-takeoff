@@ -147,7 +147,9 @@ def test_estimate_simple_room():
     assert body["walls"] == [{
         "layer": "A-WALL", "chb_size": "6in", "drawn_length_m": 11.9, "gross_length_m": 14.0,
         "height_m": 3.0, "gross_area_m2": 42.0, "openings_area_m2": 3.33, "net_area_m2": 38.67, "footing": True,
+        "wall_mode": "double_line",
     }]
+    assert body["detected_wall_modes"] == {"A-WALL": "double_line"}
     assert body["totals"]["net_wall_area_m2"] == approx(38.67)
     door, window = sorted(body["openings"], key=lambda o: o["layer"])
     assert (door["layer"], door["kind"], door["wall_layer"]) == ("A-DOOR", "door", "A-WALL")

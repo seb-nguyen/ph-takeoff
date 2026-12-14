@@ -816,3 +816,26 @@ label.button:focus-within {
     print-color-adjust: exact;
   }
 }
+
+.wall-options select {
+  width: auto;
+  padding: 1px 4px;
+  font-size: 0.78rem;
+}
+
+.wall-options {
+  flex-wrap: wrap;
+}
+
+.fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 12px;
+}
+
+.fixes button {
+  font-size: 0.85rem;
+  border-color: #f2d38e;
+  background: #fff7e6;
+}

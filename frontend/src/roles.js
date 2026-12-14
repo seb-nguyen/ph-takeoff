@@ -26,19 +26,21 @@ export const isWall = (role) => role === 'wall4' || role === 'wall6'
 
 // Turns the per-layer roles into the `wall_layers` / `opening_layers`
 // fields of Settings, in the layer table's order. wallOptions holds a wall
-// layer's own height (empty: the global wall height) and footing switch.
+// layer's own height (empty: the global wall height), footing switch and
+// drawing style (empty: the one in Settings).
 export function layerSettings(layers, roles, wallOptions = {}) {
   const wall_layers = []
   const opening_layers = []
   for (const { name } of layers) {
     const role = roles[name]
     if (isWall(role)) {
-      const { height_m, footing = true } = wallOptions[name] ?? {}
+      const { height_m, footing = true, wall_mode } = wallOptions[name] ?? {}
       wall_layers.push({
         layer: name,
         chb_size: role === 'wall6' ? '6in' : '4in',
         ...(Number(height_m) > 0 && { height_m: Number(height_m) }),
         footing,
+        ...(wall_mode && { wall_mode }),
       })
     }
     if (role === 'door' || role === 'window') opening_layers.push({ layer: name, kind: role })

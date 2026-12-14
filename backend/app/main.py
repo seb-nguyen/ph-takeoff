@@ -134,6 +134,7 @@ def estimate(file: UploadFile, settings: str = Form(...)):
             for o in takeoff.openings
         ],
         "opening_types": [{k: _round3(v) for k, v in asdict(t).items()} for t in takeoff.opening_types],
+        "detected_wall_modes": takeoff.detected_wall_modes,
         "bom": [asdict(line) for line in lines],
         "materials": [{k: v for k, v in asdict(m).items() if k != "section"} for m in summarize(lines)],
         "totals": {

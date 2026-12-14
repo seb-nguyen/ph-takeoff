@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, model_validator
 
 ChbSize = Literal["4in", "6in"]
+WallMode = Literal["double_line", "centerline"]
 Units = Literal["auto", "mm", "cm", "m", "in", "ft"]
 
 # A unit price in PHP: negatives are rejected, and so is Infinity/NaN or an
@@ -16,6 +17,7 @@ class WallLayer(BaseModel):
     chb_size: ChbSize = "4in"
     height_m: float | None = Field(None, gt=0, le=20)  # None: Settings.wall_height_m
     footing: bool = True  # interior partitions often sit on the slab, without a footing
+    wall_mode: WallMode | None = None  # None: Settings.wall_mode (a drawing can mix styles by layer)
 
 
 class OpeningLayer(BaseModel):
@@ -77,7 +79,7 @@ class Markups(BaseModel):
 class Settings(BaseModel):
     project_name: str = Field("Untitled project", max_length=200)
     units: Units = "auto"
-    wall_mode: Literal["double_line", "centerline"] = "double_line"
+    wall_mode: WallMode = "double_line"
     wall_height_m: float = Field(3.0, gt=0, le=20)
     wall_layers: list[WallLayer] = []
     opening_layers: list[OpeningLayer] = []

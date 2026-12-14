@@ -107,9 +107,11 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
     {
       "layer": "A-WALL-EXT", "chb_size": "6in",
       "drawn_length_m": 34.1, "gross_length_m": 36.0, "height_m": 3.0,
-      "gross_area_m2": 108.0, "openings_area_m2": 5.67, "net_area_m2": 102.33, "footing": true
+      "gross_area_m2": 108.0, "openings_area_m2": 5.67, "net_area_m2": 102.33, "footing": true,
+      "wall_mode": "double_line"
     }
   ],
+  "detected_wall_modes": {"A-WALL-EXT": "double_line"},
   "openings": [
     {
       "layer": "A-DOOR", "kind": "door", "width_m": 0.9, "height_m": 2.1,
@@ -149,6 +151,9 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   centreline (m); `thickness_m`: the wall's thickness there (drawn face
   distance, or the CHB thickness if only one line is drawn). Both `null` when
   `wall_layer` is.
+- `detected_wall_modes`: per selected wall layer, the style its geometry shows
+  (`detect_wall_mode`): `"double_line"`, `"centerline"` or `null` if unclear.
+  A layer measured in the other style gets a warning.
 - `opening_types`: the door and window schedule (3.2, `opening_schedule`);
   each opening's `mark` names its type.
 - `bom`: lines grouped by section, in the section order of 3.4. Lines with
@@ -194,6 +199,7 @@ class WallLayer(BaseModel):
     chb_size: ChbSize = "4in"
     height_m: float | None = None    # 0..20; None = Settings.wall_height_m
     footing: bool = True             # this layer's walls sit on the wall footing
+    wall_mode: Literal["double_line", "centerline"] | None = None  # None = Settings.wall_mode
 
 class OpeningLayer(BaseModel):
     layer: str
@@ -341,12 +347,13 @@ def polyline_length(p: Polyline) -> float: ...
 def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[float, tuple[float, float]]]: ...
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff: ...
 def opening_schedule(openings: list[Opening]) -> list[OpeningType]: ...   # also sets each opening's mark
+def detect_wall_mode(polylines: list[Polyline]) -> str | None: ...       # "double_line" | "centerline" | None
 ```
 Formulas (normative):
 - `polyline_length` = sum of segment lengths; a `closed` polyline adds the
   segment from the last point back to the first.
 - **Drawn length** of a wall layer = sum of `polyline_length` of its polylines;
-  divided by 2 when `wall_mode == "double_line"` (two faces per wall, so half
+  divided by 2 when the layer's mode (its `wall_mode`, else the settings') is `"double_line"` (two faces per wall, so half
   the total is the centreline length). In double-line mode, end caps are left
   out first: a segment no longer than the layer's CHB thickness + 0.05 m that
   is square to its neighbouring segments (|cos| < 0.5) or has none, i.e. the
@@ -379,6 +386,10 @@ Formulas (normative):
 - Gross area = gross length × the layer's wall height.
 - Openings area = sum of assigned openings' areas.
 - Net area = `max(gross − openings, 0)`.
+- **Detected style** (`detect_wall_mode`): of the layer's segments ≥ 0.25 m
+  (at least 2 m in all, else `None`), the share of length whose midpoint has
+  a parallel segment (|cos| > 0.995) 0.05–0.40 m away, alongside it. ≥ 60%:
+  `"double_line"`; ≤ 20%: `"centerline"`; else `None`.
 - A selected layer that doesn't exist in the drawing → a wall with zeros and a
   warning (not an error).
 

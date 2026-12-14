@@ -63,6 +63,18 @@ export default function LayerTable({ layers, roles, wallOptions, wallHeight, onC
                         />
                         Footing
                       </label>
+                      <label>
+                        Drawn
+                        <select
+                          aria-label={`Drawing style of layer ${name}`}
+                          value={options.wall_mode ?? ''}
+                          onChange={(e) => onWallOption(name, 'wall_mode', e.target.value || undefined)}
+                        >
+                          <option value="">as in Settings</option>
+                          <option value="double_line">double line</option>
+                          <option value="centerline">centerline</option>
+                        </select>
+                      </label>
                     </div>
                   )}
                 </td>

@@ -12,7 +12,7 @@ from pytest import approx
 
 from app.dxf_reader import Polyline
 from app.models import OpeningLayer, Region, Settings, WallLayer
-from app.takeoff import cluster_openings, compute_takeoff, polyline_length
+from app.takeoff import cluster_openings, compute_takeoff, detect_wall_mode, polyline_length
 
 TOL = 0.20  # factors["openings"]["cluster_tolerance_m"]
 
@@ -507,3 +507,42 @@ def test_bifold_door_touching_only_the_wall_across_its_end(factors):
     walls = [line("W", (-0.5, 0.85), (0.5, 0.85)), line("W", (0.0, -2.0), (0.0, -0.1))]
     s = settings([("W", "4in")], [("D", "door")], wall_mode="centerline")
     assert compute_takeoff(walls + leaves, s, factors).openings[0].width_m == approx(0.8)
+
+
+# --- wall drawing style: detected from the geometry, settable per layer --------------------------
+ROOM_FACES = [  # a 4 x 3 room drawn with both faces, 0.15 apart
+    line("W", (0, 0), (4, 0), (4, 3), (0, 3), closed=True),
+    line("W", (0.15, 0.15), (3.85, 0.15), (3.85, 2.85), (0.15, 2.85), closed=True),
+]
+ROOM_CENTERLINE = [line("W", (0, 0), (4, 0), (4, 3), (0, 3), closed=True)]
+
+
+def test_detects_double_line_and_centerline_rooms():
+    assert detect_wall_mode(ROOM_FACES) == "double_line"
+    assert detect_wall_mode(ROOM_CENTERLINE) == "centerline"
+
+
+def test_too_little_to_judge_is_none():
+    assert detect_wall_mode([line("W", (0, 0), (1.5, 0))]) is None
+    assert detect_wall_mode([]) is None
+
+
+def test_parallel_lines_far_apart_are_not_faces():
+    # two walls 3 m apart: parallel, but much farther than a wall's thickness
+    assert detect_wall_mode([line("W", (0, 0), (5, 0)), line("W", (0, 3), (5, 3))]) == "centerline"
+
+
+def test_a_layer_whose_style_disagrees_is_warned_about(factors):
+    s = settings([("W", "4in")], wall_mode="double_line")
+    t = compute_takeoff(ROOM_CENTERLINE, s, factors)
+    assert t.detected_wall_modes == {"W": "centerline"}
+    assert any("looks drawn as centerlines" in w and "half" in w for w in t.warnings)
+    assert not any("looks drawn" in w for w in compute_takeoff(ROOM_FACES, s, factors).warnings)
+
+
+def test_a_layer_can_be_measured_in_its_own_style(factors):
+    # Global double line; this layer set to centerline: 14 m of centreline, not 7, and no warning.
+    s = Settings(wall_layers=[WallLayer(layer="W", wall_mode="centerline")], wall_mode="double_line")
+    t = compute_takeoff(ROOM_CENTERLINE, s, factors)
+    assert (t.walls[0].drawn_length_m, t.walls[0].wall_mode) == (approx(14.0), "centerline")
+    assert not any("looks drawn" in w for w in t.warnings)

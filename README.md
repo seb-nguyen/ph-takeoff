@@ -63,7 +63,11 @@ Fajardo.
 - **Units** come from the DXF header (`$INSUNITS`) or are guessed from the
   drawing size. You can override them with mm, cm, m, in or ft.
 - **Wall modes:** double-line (both wall faces drawn, the architect's usual
-  style) or centerline.
+  style) or centerline, set for the drawing and overridable per wall layer.
+  The app checks each wall layer's geometry (do its lines have a parallel
+  partner a wall's thickness away?) and warns when a layer looks drawn in
+  the other style, which would halve or double its length, with a one-click
+  fix.
 - **Automatic openings.** Doors and windows are detected from geometry and
   subtracted from the nearest wall.
 - **Door and window schedule.** Openings are grouped into types (D1, D2…,
@@ -226,7 +230,7 @@ estimate.
 |------|-------------------|
 | `simple-room.dxf` | A single room. Small enough to check the numbers by hand. |
 | `bungalow-2br.dxf` | The typical case: a two-bedroom bungalow with exterior and interior walls, doors and windows, drawn double-line. |
-| `cabin-meters.dxf` | A harder case. Its layers have Filipino names: `PADER` (wall), `PINTO` (door) and `BINTANA` (window). The role guesser recognizes them. It is drawn in meters with **no units header**, so the app has to guess the units. Its walls are drawn as **centerlines**, so switch the wall mode to centerline. |
+| `cabin-meters.dxf` | A harder case. Its layers have Filipino names: `PADER` (wall), `PINTO` (door) and `BINTANA` (window). The role guesser recognizes them. It is drawn in meters with **no units header**, so the app has to guess the units. Its walls are drawn as **centerlines**: the app notices and offers to measure `PADER` as centerlines in one click. |
 
 ## Run locally
 

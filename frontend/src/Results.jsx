@@ -23,6 +23,7 @@ export default function Results({
   onTypeHeight,
   onResetTypeHeights,
   onHoverMark,
+  onWallMode,
   markups,
   markupsChanged,
   onMarkupChange,
@@ -40,6 +41,10 @@ export default function Results({
   const sections = {}
   for (const line of bom) (sections[line.section] ??= []).push(line)
   const wallTotal = (key) => walls.reduce((sum, w) => sum + w[key], 0)
+  // Layers whose geometry shows another drawing style than the one they were measured in.
+  const styleFixes = Object.entries(estimate.detected_wall_modes ?? {}).filter(
+    ([layer, mode]) => mode && walls.find((w) => w.layer === layer)?.wall_mode !== mode,
+  )
   const netArea = wallTotal('net_area_m2')
   const cost = costSummary(grandTotal, markups, netArea)
   // The amount each markup row adds.
@@ -65,6 +70,15 @@ export default function Results({
               <li key={i}>{w}</li>
             ))}
           </ul>
+        )}
+        {styleFixes.length > 0 && (
+          <div className="fixes">
+            {styleFixes.map(([layer, mode]) => (
+              <button key={layer} type="button" onClick={() => onWallMode(layer, mode)}>
+                Measure {layer} {mode === 'centerline' ? 'as centerlines' : 'as double lines'}
+              </button>
+            ))}
+          </div>
         )}
         <div className="table-wrap">
           <table>
