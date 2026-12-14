@@ -1,0 +1,330 @@
+# PH Takeoff
+
+**Upload a DXF floor plan, tag the wall, door and window layers, and get a
+bill of materials and peso cost estimate for CHB walls in seconds. The result
+exports to a contractor-style Excel file.**
+
+![PH Takeoff screenshot](docs/screenshot.png)
+
+## The problem
+
+In the Philippines, most quantity takeoff for small and mid-size building
+projects is still done by hand. An estimator:
+
+1. measures every wall on the printed or PDF plan,
+2. subtracts the doors and windows,
+3. multiplies the areas by factors from Fajardo's *Simplified Construction
+   Estimate*, and
+4. types the results into Excel.
+
+A two-bedroom bungalow takes hours. A missed wall, a double-counted door or a
+wrong factor silently changes the bid.
+
+PH Takeoff reads the CAD drawing the architect already made and does the
+measuring and the arithmetic. It shows every intermediate number (lengths,
+areas, openings, factors) so the estimator can check the work instead of
+redoing it.
+
+**Who it's for:** Philippine contractors, quantity surveyors and estimators
+pricing CHB masonry work, and engineering students learning estimating with
+Fajardo.
+
+## Features
+
+- **DXF upload** (up to 20 MB), or one click to load a bundled sample plan.
+- **Plan preview** drawn as SVG, plus a list of layers with their entity
+  counts and total line lengths.
+- **Layer roles.** Give each layer one role: ignore, wall 4" CHB, wall 6" CHB,
+  door or window. The app pre-selects roles by guessing from common English,
+  Filipino and Spanish layer names (`WALL`/`PADER`, `DOOR`/`PINTO`,
+  `WINDOW`/`BINTANA`, and so on). You can change any of them.
+- **Units** come from the DXF header (`$INSUNITS`) or are guessed from the
+  drawing size. You can override them with mm, cm, m, in or ft.
+- **Wall modes:** double-line (both wall faces drawn, the architect's usual
+  style) or centerline.
+- **Automatic openings.** Doors and windows are detected from geometry and
+  subtracted from the nearest wall. Door and window heights are settings.
+- **Bill of materials** in four sections:
+  - masonry: 4"/6" CHB, plus cement and sand for laying
+  - 10 mm rebar
+  - plaster: cement and sand
+  - wall footing: cement, sand and gravel
+- **Editable unit prices.** Type in your supplier's prices. The browser
+  remembers them, and the estimate and Excel file use them.
+- **Excel export** with four sheets:
+  - **Estimate**: sections numbered I, II, III, live `=Qty*UnitCost` formulas,
+    subtotals and a grand total
+  - **Materials Summary**
+  - **Takeoff**: walls and openings
+  - **Factors**: every factor and setting used, so any estimate can be audited
+- **Transparent factors.** Every number lives in one TOML file with its
+  source. See [docs/MATERIAL_FACTORS.md](docs/MATERIAL_FACTORS.md).
+- **Stateless API.** Nothing is stored on the server; the browser re-sends
+  the drawing with each request.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["DXF file"] --> B["ezdxf: read modelspace,<br/>flatten to polylines in meters"]
+    B --> C["Layer roles:<br/>wall 4in / wall 6in / door / window"]
+    C --> D["Wall length per layer<br/>(double-line ÷ 2, or centerline)"]
+    C --> E["Openings: cluster entities,<br/>width = longer side of bounding box"]
+    E --> F["Assign each opening<br/>to the nearest wall layer"]
+    D --> G["Gross length = drawn + opening widths<br/>Net area = gross length × height − openings"]
+    F --> G
+    G --> H["Bill of materials<br/>(Fajardo factors, factors.toml)"]
+    H --> I["JSON → React UI"]
+    H --> J["openpyxl → Excel"]
+```
+
+1. **Read and flatten.** [ezdxf](https://ezdxf.mozman.de/) reads the drawing's
+   modelspace and turns `LINE`, `LWPOLYLINE`, `POLYLINE`, `ARC`, `CIRCLE`,
+   `ELLIPSE`, `SPLINE` and block references (`INSERT`, decomposed
+   recursively) into simple polylines in meters. Curves are flattened to
+   within 1 cm. Text, hatches and dimensions are ignored.
+2. **Layer roles.** You tell the app which layers are walls (and their CHB
+   size), doors and windows. Picking the CHB size also sets the wall
+   thickness: 100 mm for 4", 150 mm for 6".
+3. **Wall length.** In double-line mode, the length of all lines on a wall
+   layer is halved. Both faces of each wall are drawn, so half the total is
+   the centerline length. For a rectangular room this is exact: the average
+   of the inner and outer perimeters equals the centerline perimeter. In
+   centerline mode, the length is used as-is.
+4. **Openings.** On each door/window layer, entities whose bounding boxes lie
+   within 0.20 m of each other are grouped as one opening, such as a door leaf
+   plus its swing arc, or a window's three parallel lines. The opening's width
+   is the longer side of the group's bounding box. Its height comes from the
+   door or window height setting. Each opening is assigned to the wall layer
+   whose nearest segment is closest to the opening's center.
+5. **Add the gaps back, then subtract.** Architects stop wall lines at doors
+   and windows. So the app first adds each opening's width back to the wall
+   length, then subtracts the opening's area. This keeps the wall above a door
+   (you can turn this off). For example, a 4.00 m wall with a 0.90 m door,
+   3.00 m high:
+
+   | | Calculation | Result |
+   |-|-------------|--------|
+   | Drawn length | | 3.10 m |
+   | Gross area | (3.10 + 0.90) × 3.00 | 12.00 m² |
+   | Net area | 12.00 − 0.90 × 2.10 | **10.11 m²** |
+   | Without the add-back (wrong) | 3.10 × 3.00 − 1.89 | 7.41 m² |
+
+6. **Bill of materials.** The net area per CHB size drives the factors from
+   [`factors.toml`](backend/app/factors.toml), mostly from Fajardo (40 kg
+   cement bags):
+
+   | Item | Formula (defaults) |
+   |------|--------------------|
+   | CHB | net area × 12.5 pcs/m² × 1.05 waste |
+   | Laying + cell-fill mortar | net area × 0.0435 m³/m² (4") or 0.0844 m³/m² (6"), Class B 1:3 → 12 bags cement + 1.0 m³ sand per m³ |
+   | 10 mm rebar | net area × (2.13 + 1.80) m/m² × 1.05 ÷ 6 m bars |
+   | Plaster | net area × faces × 0.016 m, Class B mortar |
+   | Wall footing | gross length × 0.60 × 0.20 m, Class A 1:2:4 → 9 bags cement, 0.5 m³ sand, 1.0 m³ gravel per m³ |
+
+   Each line is rounded up: pieces and bags to whole numbers, m³ to 0.01.
+   [docs/MATERIAL_FACTORS.md](docs/MATERIAL_FACTORS.md) lists every factor
+   with its source, and works through 10 m² of 4" and 6" wall by hand.
+7. **Export.** [openpyxl](https://openpyxl.readthedocs.io/) writes the
+   workbook with real Excel formulas, so the contractor can keep editing
+   prices in Excel.
+
+The full API and formula specification is in
+[API_CONTRACT.md](API_CONTRACT.md). The design decisions and scope are in
+[PLAN.md](PLAN.md).
+
+## Tech stack
+
+| Layer | Tools |
+|-------|-------|
+| Backend | Python 3.12, FastAPI, Uvicorn, pydantic v2, ezdxf, openpyxl, `tomllib` |
+| Frontend | React 19, Vite, plain CSS, SVG plan preview (no UI or state libraries) |
+| Tests | pytest, httpx (FastAPI `TestClient`) |
+| Hosting | Render (API, free tier), Vercel (static frontend, free tier) |
+
+## Repository layout
+
+```
+ph-takeoff/
+├── backend/
+│   ├── app/
+│   │   ├── main.py            FastAPI routes under /api
+│   │   ├── models.py          Settings model (pydantic)
+│   │   ├── dxf_reader.py      DXF → polylines in meters, unit detection
+│   │   ├── takeoff.py         wall lengths, opening clustering, net areas
+│   │   ├── bom.py             bill of materials and rounding
+│   │   ├── excel.py           Excel workbook (openpyxl)
+│   │   ├── factors.py         loads factors.toml
+│   │   └── factors.toml       every factor and default price, with sources
+│   ├── tests/                 pytest suite
+│   ├── requirements.txt       pinned runtime dependencies
+│   └── requirements-dev.txt   + pytest, httpx
+├── frontend/                  React + Vite app
+├── samples/                   sample DXF plans and generate_samples.py
+├── docs/
+│   ├── DEPLOY.md              Render + Vercel step by step
+│   └── MATERIAL_FACTORS.md    factor reference and worked example
+├── API_CONTRACT.md            endpoints, settings and formulas
+├── PLAN.md                    decisions and scope
+└── render.yaml                Render Blueprint for the API
+```
+
+## Try it
+
+Three sample plans live in [`samples/`](samples/). In the app, choose one
+from the sample list (or upload it), check the layer roles, and run the
+estimate.
+
+| File | What it exercises |
+|------|-------------------|
+| `simple-room.dxf` | A single room. Small enough to check the numbers by hand. |
+| `bungalow-2br.dxf` | The typical case: a two-bedroom bungalow with exterior and interior walls, doors and windows, drawn double-line. |
+| `cabin-meters.dxf` | A harder case. Its layers have Filipino names: `PADER` (wall), `PINTO` (door) and `BINTANA` (window). The role guesser recognizes them. It is drawn in meters with **no units header**, so the app has to guess the units. Its walls are drawn as **centerlines**, so switch the wall mode to centerline. |
+
+## Run locally
+
+You need **Python 3.12** (3.11 or newer works, because the app uses
+`tomllib`) and **Node.js 20.19+ or 22.12+** (required by Vite).
+
+### Backend (http://localhost:8000)
+
+Windows (PowerShell):
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
+
+If PowerShell refuses to run `Activate.ps1`, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use
+`.venv\Scripts\activate.bat` from `cmd`.
+
+macOS / Linux:
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:app --reload
+```
+
+Check it at http://localhost:8000/api/health.
+
+### Frontend (http://localhost:5173)
+
+In a second terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Vite proxies `/api` to `http://localhost:8000`,
+so no environment variables are needed locally.
+
+### Tests
+
+With the backend virtual environment active:
+
+```bash
+cd backend
+python -m pytest
+```
+
+### Regenerate the sample DXFs
+
+From the repository root, with the backend virtual environment active
+(the script uses ezdxf):
+
+```bash
+python samples/generate_samples.py
+```
+
+## Editing factors and prices
+
+- **Factors** (blocks per m², mortar per m², mix proportions, rebar spacing,
+  plaster thickness, footing size, waste allowances) live in
+  [`backend/app/factors.toml`](backend/app/factors.toml). Edit the file and
+  restart the backend. No code changes are needed.
+- **Default prices** are in the same file under `[items.*]`. They are rough
+  2025 Metro Manila placeholders.
+- **Your own prices** can be typed straight into the materials table in the
+  app. The browser remembers them, and they are used in the Excel export.
+
+## Deploy
+
+The API runs on Render's free tier, either through the included
+[`render.yaml`](render.yaml) Blueprint or as a manual web service with root
+directory `backend`. The frontend runs on Vercel's free tier with root
+directory `frontend`.
+
+Set two environment variables:
+
+- `VITE_API_URL` on Vercel: the Render URL. It is read at build time, so
+  redeploy after setting it.
+- `ALLOWED_ORIGINS` on Render: the Vercel URL, for CORS.
+
+Step-by-step instructions and troubleshooting are in
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Known limitations
+
+PH Takeoff is a focused MVP. Know these limits before you trust a number:
+
+- **Materials for CHB walls only.** There is no labor, formwork, tie wire or
+  footing rebar. Columns, beams, slabs, roofing, finishes, and the doors and
+  windows themselves are not estimated.
+- **A plan has no heights.** Door and window heights are single global
+  settings: every door gets the same height, and so does every window.
+- **Walls are assumed full height, single storey, and of one uniform
+  height.** The app does not handle gables, parapets, partial-height walls
+  or multi-storey buildings.
+- **Openings are found by clustering geometry** on the opening layers.
+  Openings that touch, or sit within 0.20 m of each other, merge into one
+  (e.g. a door beside a window on the same layer). Widths come from
+  axis-aligned bounding boxes, so openings in walls that are not horizontal
+  or vertical on the drawing are measured inaccurately.
+- **Each opening is assigned to the wall layer nearest its center.** If an
+  opening sits near a junction of two wall layers with different CHB sizes,
+  it may be subtracted from the wrong one.
+- **Double-line mode assumes both faces of every wall are drawn** on the
+  chosen layers, and that those layers contain nothing else. A wall drawn
+  with one face only is counted at half its length. Furniture, grid lines or
+  column outlines on a wall layer are counted as wall. Short jamb or end-cap
+  lines across the wall thickness add roughly one wall thickness per
+  opening.
+- **Unit guessing.** When `$INSUNITS` is missing, the units are guessed from
+  the drawing size: a largest extent over 2000 drawing units means mm, over
+  200 means cm, otherwise m. An unusual drawing can be misread. Check the
+  detected units and override them if needed.
+- **Curved walls are approximated** by short straight segments (within
+  1 cm).
+- **DXF only.** DWG files must be saved as DXF first. Only modelspace is
+  read. Text, hatches, dimensions, paperspace layouts and external
+  references are ignored.
+- **One footing everywhere.** The 0.60 × 0.20 m footing runs under every
+  selected wall, interior partitions included. It can only be turned off for
+  the whole estimate.
+- **The factors are reference values** from Fajardo and common practice, not
+  a structural design. Mortar, plaster and concrete carry no waste
+  allowance. The values marked VERIFY in
+  [docs/MATERIAL_FACTORS.md](docs/MATERIAL_FACTORS.md) should be confirmed
+  for each project.
+- **Free-tier hosting** sleeps when idle. The first request after a quiet
+  period takes about 30–60 seconds.
+
+## Disclaimer
+
+PH Takeoff produces **estimates**. All quantities and costs must be checked
+by a licensed civil engineer against the approved plans and specifications
+before they are used for bidding, purchasing or construction. The authors
+accept no liability for decisions made from its output.
+
+## License
+
+MIT
