@@ -102,7 +102,7 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         by_layer[p.layer].append(p)
 
     warnings = [
-        f"Layer '{sel.layer}' was not found in the drawing."
+        f"Layer '{sel.layer}' was not found {'inside the selected area' if settings.region else 'in the drawing'}."
         for sel in [*settings.wall_layers, *settings.opening_layers]
         if sel.layer not in by_layer
     ]

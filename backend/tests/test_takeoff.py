@@ -448,3 +448,4 @@ def test_region_without_wall_lines_warns(factors):
     t = compute_takeoff(polys, s, factors)
     assert t.walls[0].drawn_length_m == 0
     assert "No wall lines inside the selected area." in t.warnings
+    assert "Layer 'W' was not found inside the selected area." in t.warnings
