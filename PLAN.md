@@ -1,0 +1,73 @@
+# PH Takeoff: Plan
+
+Upload a DXF floor plan, pick which layers are walls/doors/windows, and get a
+bill of materials and PHP cost estimate for CHB walls in seconds, exported to
+a contractor-style Excel file.
+
+## Steps
+
+- [x] 1. Repo setup: own git repo in `ph-takeoff/`, commit identity = the `seb-nguyen` GitHub account
+- [x] 2. `PLAN.md`, `API_CONTRACT.md`, `backend/app/factors.toml`, pinned requirements, `render.yaml`
+- [ ] 3. Backend agent (`/backend` except `/backend/tests`)
+- [ ] 4. Frontend agent (`/frontend`)
+- [ ] 5. Data & tests agent (`/samples`, `/backend/tests`)
+- [ ] 6. Docs agent (`/docs`, `README.md`)
+- [ ] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
+- [ ] 8. Fresh reviewer agent checks math and code; fix findings
+- [ ] 9. Screenshot for the README
+- [ ] 10. Public GitHub repo created with `gh`, everything pushed
+- [ ] 11. `SUMMARY.md`
+
+## Folder ownership (no two agents edit the same file)
+
+| Owner | Paths |
+|-------|-------|
+| Lead | `PLAN.md`, `API_CONTRACT.md`, `SUMMARY.md`, `TODO.md`, `render.yaml`, `.gitignore`, `backend/app/factors.toml`, `backend/requirements*.txt`, all git commits |
+| Backend agent | `backend/app/**` (except `factors.toml`) |
+| Frontend agent | `frontend/**` |
+| Data & tests agent | `samples/**`, `backend/tests/**` |
+| Docs agent | `README.md`, `docs/**` |
+
+Agents don't commit; the lead commits each area in small commits so parallel
+agents never fight over the git index.
+
+## Decisions made without the user (AFK)
+
+1. **Separate repo.** `ph-takeoff/` is its own git repo (published as a public
+   GitHub repo) nested inside the private `engineering-stuff` repo folder.
+2. **Commit author** is set per-repo to `seb-nguyen <331527976+seb-nguyen@users.noreply.github.com>`,
+   GitHub's no-reply address for the logged-in account, so every commit is
+   attributed to that account. No co-author lines.
+3. **Stateless API.** The browser re-sends the DXF with each estimate/export.
+   No server storage, so Render's free tier sleeping/restarting can't lose
+   anything. Fine for typical floor plans (< a few MB).
+4. **One role per layer.** The layer picker gives each layer one role:
+   ignore / wall 4" CHB / wall 6" CHB / door / window. Picking the CHB size
+   *is* setting the wall thickness (100 mm / 150 mm). Nothing is hardcoded;
+   the UI only pre-selects roles by guessing from layer names (e.g. "WALL"),
+   which the user can change.
+5. **Double-line walls by default.** Architects draw both faces of a wall, so
+   wall length = total line length / 2. A "centerline" mode is available.
+6. **Openings.** Entities on an opening layer that touch (within 0.20 m) are
+   one opening; width = longer side of its bounding box (works for door
+   blocks with swing arcs and multi-line windows). Heights come from settings
+   (door 2.10 m, window 1.20 m) because a plan view has no heights. Each
+   opening is subtracted from the nearest wall layer. Since wall lines
+   usually stop at openings, the opening width is added back to the wall
+   length first (toggle: "wall lines stop at openings").
+7. **Gravel** comes from a continuous wall footing (0.60 × 0.20 m, Class A
+   concrete) under every selected wall. CHB cells are filled with mortar per
+   Fajardo, so the walls themselves use no gravel. The footing can be turned off.
+8. **Factors** come from Fajardo's *Simplified Construction Estimate* (40 kg
+   bags), derived as "volume × mix proportion" so each number is traceable.
+   No waste added to mortar/concrete (only CHB 5% and rebar 5%); flagged VERIFY.
+9. **Rounding** per BOM line: pcs/bags rounded up to whole, m³ up to 0.01.
+10. **Units** from `$INSUNITS`; if missing, guessed from the drawing size; the
+    user can override.
+11. **Materials only.** Labor, formwork, tie wire, footing rebar, slabs,
+    columns, beams, finishes are out of scope for the MVP (listed in the
+    README's limitations).
+12. **Frontend:** plain React + CSS, SVG preview, no UI or state libraries.
+    No frontend test runner; the math lives in the backend and is tested there.
+13. **Samples** are served by the backend (`/api/samples`) so the "Try a
+    sample" button works in production too.
