@@ -67,7 +67,7 @@ agents never fight over the git index.
 11. **Materials only.** Labor, formwork, tie wire, footing rebar, slabs,
     columns, beams, finishes are out of scope for the MVP (listed in the
     README's limitations).
-12. **Frontend:** plain React + CSS, SVG preview, no UI or state libraries.
+12. **Frontend:** plain React (JavaScript, not TypeScript, to keep it small) + CSS, SVG preview, no UI or state libraries.
     No frontend test runner; the math lives in the backend and is tested there.
 13. **Samples** are served by the backend (`/api/samples`) so the "Try a
     sample" button works in production too.
