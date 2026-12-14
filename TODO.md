@@ -1,5 +1,12 @@
 # TODO (things only you can do)
 
+## 0. Push the second round
+
+The second round's commits on `main` are local only (specs, project cost, schedules,
+columns and the rest; see SUMMARY.md). Review them with `git log
+origin/main..main`, then `git push`. If the app is already deployed,
+the push redeploys it.
+
 ## 1. Deploy (about 15 minutes, both free)
 
 Full steps are in [docs/DEPLOY.md](docs/DEPLOY.md).

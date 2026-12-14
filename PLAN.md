@@ -66,7 +66,8 @@ agents never fight over the git index.
     user can override.
 11. **Materials only.** Labor, formwork, tie wire, footing rebar, slabs,
     columns, beams, finishes are out of scope for the MVP (listed in the
-    README's limitations).
+    README's limitations). Later rounds added labor as a markup and RC
+    columns (decisions 16 and 21).
 12. **Frontend:** plain React (JavaScript, not TypeScript, to keep it small) + CSS, SVG preview, no UI or state libraries.
     No frontend test runner; the math lives in the backend and is tested there.
 13. **Samples** are served by the backend (`/api/samples`) so the "Try a
@@ -75,6 +76,29 @@ agents never fight over the git index.
     5 cm, square to their neighbours) are jambs/wall ends, not wall length,
     so they're left out. Found during integration; would otherwise add one
     wall thickness per opening.
+15. **Specs and markups in the app** override `factors.toml` per request
+    (`factors.with_overrides`); the file stays the source of defaults. Class
+    codes, rebar spacings and bar sizes are checked against the file (`400`).
+    Rebar spacing picks a row of Fajardo Table 2-4 rather than a free number.
+16. **Markup defaults:** labor 40% of materials, contingency 5%, overhead and
+    profit 10%, VAT 12%, all `[Practice]`/`VERIFY` in `[markups]`. Labor as a
+    percentage is a stand-in until a per-m² labor rate is added.
+17. **Opening types** group openings of one kind within 3 cm in width (and the
+    same height); heights are set per type because a plan has none.
+18. **Project files** are JSON (`*.takeoff.json`, version 1) holding the DXF
+    as a data URL plus every choice; nothing goes to the server.
+19. **Diagonal walls:** an opening's width is measured along its wall only
+    when the wall is more than 2° off the axes. In horizontal/vertical walls
+    the bounding box stays: a real drawing's closet bifold doors touch only
+    the wall line across their end, which would misread their direction.
+20. **Wall style is detected per layer** and only warned about, never
+    switched silently; each wall layer can override the drawing's style.
+21. **RC columns** are costed by cutting list (whole pieces per 6 m bar,
+    offcuts unused), so they carry no waste factor; ties are evenly spaced;
+    columns don't reduce wall area. Formwork and column footings are out of
+    scope.
+22. **No push.** The second (autonomous) round's commits stay local until the
+    user approves a push, since pushing `main` redeploys.
 
 ## Integration log
 
@@ -94,3 +118,12 @@ agents never fight over the git index.
   frontend stale results / failed re-parse / Object.groupBy. Not fixed: two
   doors sharing a room corner merge into one opening (rare; documented in
   the README limitations).
+- Second round (autonomous, 2026-12-14), local commits: project specs and
+  markups → project cost; door and window schedule with per-type heights;
+  per-layer wall height, footing and drawing style; zoom/pan/measure with
+  snapping; project files and remembered roles; printed report and cost
+  split bar; diagonal-wall opening widths; wall-style detection with a
+  one-click fix; RC columns. 214 backend tests pass; oxlint clean; build
+  passes. Checked in Edge via Playwright: bungalow ₱155,585.00 unchanged with
+  columns ignored, ₱192,178.00 with them (hand-checked in samples/README.md);
+  the real test drawings in `test-plans/` give the same widths as before.

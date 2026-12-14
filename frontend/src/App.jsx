@@ -260,7 +260,7 @@ export default function App() {
     <>
       <header className="app-header">
         <h1>PH Takeoff</h1>
-        <p>Upload a DXF floor plan, tag its wall and opening layers, and get a CHB bill of materials with a peso cost estimate.</p>
+        <p>Upload a DXF floor plan, tag its walls, columns and openings, and get a bill of materials and a peso project cost.</p>
       </header>
 
       {/* Only on paper: who and what the printed report is for. */}

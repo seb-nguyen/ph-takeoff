@@ -25,10 +25,29 @@ peso cost estimate in a few seconds.
   live `Qty × Unit cost` formulas, subtotals, grand total, plus Materials
   Summary, Takeoff and Factors sheets so every number can be audited.
 
+**Added in the second round** (autonomous, committed locally, not pushed yet):
+
+- **Project specs** in the app: mortar and concrete classes, plaster
+  thickness, rebar spacing (Fajardo Table 2-4 rows), bar length, waste,
+  footing size, and column bars/ties. Changes are marked and remembered.
+- **Project cost:** labor, contingency, overhead and profit, and VAT on top of
+  materials, with a cost per m² and a split bar; editable rates in Excel too.
+- **Door and window schedule** (D1, W1…) with a height per type, marks on
+  the plan, hover to find them.
+- **Per-layer walls:** own height, footing switch and drawing style; the app
+  detects a layer drawn in the other style and offers a one-click fix.
+- **RC columns:** found on a column layer (square, rectangular, turned or
+  round), scheduled (C1, C2…), and costed by cutting list.
+- **Plan tools:** wheel zoom, pan, and a measure tool that snaps to line ends.
+- **3D view** shows columns; click anything for its numbers.
+- **Project files** (`.takeoff.json`) and roles remembered across drawings.
+- **Printed report** (or PDF) of the results.
+- Openings in **diagonal walls** are measured along the wall.
+
 **Stack:** FastAPI + ezdxf + openpyxl (backend), React + Vite (frontend),
 stateless API, so it fits free tiers (Render + Vercel).
 
-**Quality:** 135 backend tests, all passing, with hand-checked expected
+**Quality:** 214 backend tests (135 at the first release), all passing, with hand-checked expected
 values (arithmetic in the comments) for every formula and for all 3 samples.
 The tests were checked by planting 30 typical bugs; every one is caught.
 A fresh reviewer agent audited the math and code; 9 of its 10 findings were
@@ -87,16 +106,18 @@ the book: table numbers and values vary slightly between editions.
 | Horizontal bars | 1.80 m/m² (every 3rd course) | Same |
 | Rebar diameter / waste | 10 mm / 5% | Same |
 | CHB waste | 5% | 3–10% is typical |
-| Wall footing | 0.60 × 0.20 m, Class A, under **every** wall | Real sizes come from the structural plans; interior partitions often get a smaller footing |
+| Wall footing | 0.60 × 0.20 m, Class A, under every wall with its footing switch on | Real sizes come from the structural plans; interior partitions often get a smaller footing |
+| Columns | Class A, 4-16 mm bars + 0.60 m splice, 10 mm ties @ 0.15 m | From the structural plans' column schedule |
+| Markups | Labor 40%, contingency 5%, overhead and profit 10%, VAT 12% | Labor should come from a local rate per m²; VAT only for VAT-registered contractors |
 | Unit prices | Rough 2025 Metro Manila prices | Placeholders: replace with supplier quotes |
 
 Also note: no waste is added to cement, sand or gravel (Fajardo's values are
-net), and tie wire, footing rebar, labor, formwork, columns, beams and slabs
-are out of scope for this MVP.
+net), and tie wire, footing rebar, formwork, column footings, beams and slabs
+are out of scope.
 
 ## Known limitations (also in the README)
 
-Materials for CHB walls only; one wall height for the whole plan; opening
-heights are global settings because a plan has no heights; two openings
-within 0.20 m of each other (e.g. two doors meeting at a room corner) merge
-into one; openings in diagonal walls are measured by their bounding box.
+Materials for CHB walls and RC columns only; labor is a percentage, not a
+rate; opening heights are set per type because a plan has no heights; two
+openings within 0.20 m of each other (e.g. two doors meeting at a room
+corner) merge into one; columns don't reduce the wall area.
