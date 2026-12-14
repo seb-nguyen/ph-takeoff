@@ -13,7 +13,7 @@ a contractor-style Excel file.
 - [x] 5. Data & tests agent (`/samples`, `/backend/tests`)
 - [x] 6. Docs agent (`/docs`, `README.md`)
 - [x] 7. Integration: all tests green, both servers up, sample DXF → estimate → Excel end to end
-- [ ] 8. Fresh reviewer agent checks math and code; fix findings
+- [x] 8. Fresh reviewer agent checks math and code; fix findings
 - [x] 9. Screenshot for the README
 - [ ] 10. Public GitHub repo created with `gh`, everything pushed
 - [ ] 11. `SUMMARY.md`
@@ -84,3 +84,13 @@ agents never fight over the git index.
   hand-checked value in `samples/README.md`; the xlsx opens with all 4 sheets
   and live formulas.
 - Frontend layer-name guess fixed: "dr"/"win" matched inside words like DRAWING.
+- Fresh reviewer found 10 issues; fixed 9 with regression tests (135 tests
+  now): end caps found across the whole layer (exploded drawings, float
+  noise at the plaster limit), openings assigned by their bounding box (a
+  door next to a partition went to the partition), MLINE/MINSERT read,
+  absurd extents refused before flattening (memory), repeated layer roles
+  and absurd prices rejected, oversized uploads refused from
+  Content-Length, user text can't become an Excel formula, PH-time date,
+  frontend stale results / failed re-parse / Object.groupBy. Not fixed: two
+  doors sharing a room corner merge into one opening (rare; documented in
+  the README limitations).
