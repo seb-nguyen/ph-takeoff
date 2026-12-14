@@ -514,3 +514,57 @@ input.pct {
   width: 5rem;
   text-align: right;
 }
+
+/* ---- Wall layer options and opening schedule ---- */
+
+.wall-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.wall-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.wall-options input[type='number'] {
+  width: 4.2rem;
+  padding: 2px 6px;
+}
+
+.wall-options input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+.mark {
+  font-weight: 700;
+  color: var(--c);
+}
+
+.schedule-row:hover {
+  background: #f6f9fb;
+}
+
+.plan .mark-labels text {
+  fill: var(--c);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fbfcfd;
+  stroke-width: 0.25em; /* the font size is in drawing metres, so a px width would be metres too */
+  pointer-events: none;
+}
+
+.plan .marker.active {
+  fill: color-mix(in srgb, var(--c) 55%, transparent);
+  stroke-width: 3px;
+}
+
+.plan .dim {
+  opacity: 0.25;
+}

@@ -12,7 +12,7 @@ const SIZE_OF_ROLE = { wall4: '4in', wall6: '6in' }
 // openings themselves are see-through panes. Click a wall or an opening to
 // see the numbers behind it.
 // DXF (x, y) maps to three.js (x, -z); height is +y.
-export default function Plan3D({ plan, roles, estimate, settings }) {
+export default function Plan3D({ plan, roles, estimate, settings, wallLayers }) {
   const mount = useRef(null)
   const view = useRef(null) // { scene, camera, renderer, controls, content }
   const [picked, setPicked] = useState(null)
@@ -74,7 +74,10 @@ export default function Plan3D({ plan, roles, estimate, settings }) {
 
   // Rebuild the model whenever the drawing, roles, estimate or heights change.
   const { wall_height_m: wallH, door_height_m: doorH, window_height_m: windowH, region } = settings
+  // Each wall layer's own height, as a string so the effect reruns only when one changes.
+  const heights = JSON.stringify(Object.fromEntries(wallLayers.map((w) => [w.layer, w.height_m ?? wallH])))
   useEffect(() => {
+    const heightOf = JSON.parse(heights)
     const v = view.current
     if (v.content) {
       v.scene.remove(v.content)
@@ -101,10 +104,11 @@ export default function Plan3D({ plan, roles, estimate, settings }) {
       if (!SIZE_OF_ROLE[roles[g.layer]] || !inside(g.points)) continue
       const pts = g.closed ? [...g.points, g.points[0]] : g.points
       const pos = (byLayer[g.layer] ??= [])
+      const h = heightOf[g.layer] ?? wallH
       for (let i = 1; i < pts.length; i++) {
         const [ax, az] = at(...pts[i - 1])
         const [bx, bz] = at(...pts[i])
-        pos.push(ax, 0, az, bx, 0, bz, bx, wallH, bz, ax, 0, az, bx, wallH, bz, ax, wallH, az)
+        pos.push(ax, 0, az, bx, 0, bz, bx, h, bz, ax, 0, az, bx, h, bz, ax, h, az)
       }
     }
     for (const [layer, pos] of Object.entries(byLayer)) {
@@ -126,7 +130,8 @@ export default function Plan3D({ plan, roles, estimate, settings }) {
       const length = Math.hypot(bx - ax, bz - az)
       const angle = -Math.atan2(bz - az, bx - ax)
       const color = COLORS[roles[o.wall_layer]] ?? COLORS.wall4
-      const bottom = o.kind === 'door' ? 0 : Math.max(doorH - o.height_m, 0)
+      const wallTop = heightOf[o.wall_layer] ?? wallH
+      const bottom = o.kind === 'door' ? 0 : Math.max(Math.min(doorH, wallTop) - o.height_m, 0)
       const top = bottom + o.height_m
       const block = (y0b, y1b, material, depth, pick) => {
         if (y1b - y0b < 1e-3) return
@@ -137,7 +142,7 @@ export default function Plan3D({ plan, roles, estimate, settings }) {
         content.add(mesh)
       }
       const wallPick = { type: 'wall', layer: o.wall_layer, chb: SIZE_OF_ROLE[roles[o.wall_layer]] }
-      block(top, wallH, wallMaterial(color), o.thickness_m, wallPick)
+      block(top, wallTop, wallMaterial(color), o.thickness_m, wallPick)
       block(0, bottom, wallMaterial(color), o.thickness_m, wallPick)
       const pane = new THREE.MeshLambertMaterial({ color: COLORS[o.kind], transparent: true, opacity: 0.35, side: THREE.DoubleSide })
       block(bottom, top, pane, 0.03, { type: 'opening', opening: o })
@@ -158,7 +163,7 @@ export default function Plan3D({ plan, roles, estimate, settings }) {
       v.controls.target.set(0, wallH / 3, 0)
       v.framed = region ?? plan
     }
-  }, [plan, roles, estimate, wallH, doorH, windowH, region])
+  }, [plan, roles, estimate, wallH, doorH, windowH, region, heights])
 
   return (
     <figure className="plan plan-3d">
@@ -181,7 +186,10 @@ function Picked({ pick, walls }) {
     const o = pick.opening
     return (
       <p className="picked">
-        <strong>{o.kind === 'door' ? 'Door' : 'Window'}</strong> on {o.layer}: {metres(o.width_m)} m wide × {metres(o.height_m)} m
+        <strong>
+          {o.kind === 'door' ? 'Door' : 'Window'} {o.mark}
+        </strong>{' '}
+        on {o.layer}: {metres(o.width_m)} m wide × {metres(o.height_m)} m
         high = <strong>{metres(o.area_m2)} m²</strong> deducted from {o.wall_layer}.
       </p>
     )

@@ -1,9 +1,11 @@
 import { metres } from './format.js'
-import { ROLES } from './roles.js'
+import { isWall, ROLES } from './roles.js'
 
 // One row per DXF layer with a role picker. The coloured edge of each select
-// matches the layer's colour in the plan preview.
-export default function LayerTable({ layers, roles, onChange }) {
+// matches the layer's colour in the plan preview. A wall layer also gets its
+// own height (blank: the wall height in Settings) and a footing switch, since
+// interior partitions are often lower and sit on the slab without a footing.
+export default function LayerTable({ layers, roles, wallOptions, wallHeight, onChange, onWallOption }) {
   return (
     <div className="table-wrap">
       <table>
@@ -18,6 +20,7 @@ export default function LayerTable({ layers, roles, onChange }) {
         <tbody>
           {layers.map(({ name, entity_count, total_length_m }) => {
             const role = roles[name] ?? 'ignore'
+            const options = wallOptions[name] ?? {}
             return (
               <tr key={name}>
                 <td className="layer-name">{name}</td>
@@ -36,6 +39,32 @@ export default function LayerTable({ layers, roles, onChange }) {
                       </option>
                     ))}
                   </select>
+                  {isWall(role) && (
+                    <div className="wall-options">
+                      <label>
+                        Height
+                        <input
+                          type="number"
+                          min="0.1"
+                          max="20"
+                          step="0.1"
+                          placeholder={wallHeight}
+                          aria-label={`Wall height of layer ${name}, in metres (blank: ${wallHeight} m)`}
+                          value={options.height_m ?? ''}
+                          onChange={(e) => onWallOption(name, 'height_m', e.target.value)}
+                        />
+                        m
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={options.footing ?? true}
+                          onChange={(e) => onWallOption(name, 'footing', e.target.checked)}
+                        />
+                        Footing
+                      </label>
+                    </div>
+                  )}
                 </td>
               </tr>
             )

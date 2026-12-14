@@ -107,15 +107,18 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
     {
       "layer": "A-WALL-EXT", "chb_size": "6in",
       "drawn_length_m": 34.1, "gross_length_m": 36.0, "height_m": 3.0,
-      "gross_area_m2": 108.0, "openings_area_m2": 5.67, "net_area_m2": 102.33
+      "gross_area_m2": 108.0, "openings_area_m2": 5.67, "net_area_m2": 102.33, "footing": true
     }
   ],
   "openings": [
     {
       "layer": "A-DOOR", "kind": "door", "width_m": 0.9, "height_m": 2.1,
       "area_m2": 1.89, "wall_layer": "A-WALL-EXT", "center": [2.0, 0.07],
-      "span": [[1.55, 0.075], [2.45, 0.075]], "thickness_m": 0.15
+      "span": [[1.55, 0.075], [2.45, 0.075]], "thickness_m": 0.15, "mark": "D1"
     }
+  ],
+  "opening_types": [
+    {"mark": "D1", "kind": "door", "width_m": 0.9, "height_m": 2.1, "count": 3, "area_m2": 5.67}
   ],
   "bom": [
     {
@@ -146,6 +149,8 @@ a plain filename from the list above (reject anything with `/`, `\` or `..`).
   centreline (m); `thickness_m`: the wall's thickness there (drawn face
   distance, or the CHB thickness if only one line is drawn). Both `null` when
   `wall_layer` is.
+- `opening_types`: the door and window schedule (3.2, `opening_schedule`);
+  each opening's `mark` names its type.
 - `bom`: lines grouped by section, in the section order of 3.4. Lines with
   quantity 0 are omitted.
 - `materials`: `bom` aggregated by `code`, in order of first appearance;
@@ -187,10 +192,17 @@ Units = Literal["auto", "mm", "cm", "m", "in", "ft"]
 class WallLayer(BaseModel):
     layer: str
     chb_size: ChbSize = "4in"
+    height_m: float | None = None    # 0..20; None = Settings.wall_height_m
+    footing: bool = True             # this layer's walls sit on the wall footing
 
 class OpeningLayer(BaseModel):
     layer: str
     kind: Literal["door", "window"]
+
+class OpeningHeight(BaseModel):     # the height of one opening type
+    kind: Literal["door", "window"]
+    width_m: float                   # > 0; matches openings of this kind within 0.03 m
+    height_m: float                  # > 0, <= 10
 
 class Region(BaseModel):            # metres, same space as /api/parse geometry
     min_x: float
@@ -227,6 +239,7 @@ class Settings(BaseModel):
     openings_break_walls: bool = True
     door_height_m: float = Field(2.1, gt=0, le=10)
     window_height_m: float = Field(1.2, gt=0, le=10)
+    opening_heights: list[OpeningHeight] = []  # per type; other openings use door/window_height_m
     plaster_faces: int = Field(2, ge=0, le=2)
     include_footing: bool = True
     prices: dict[str, float] = {}   # code -> PHP per unit; missing codes use factors.toml
@@ -292,8 +305,18 @@ class Opening:
     wall_layer: str | None
     span: tuple[tuple[float, float], tuple[float, float]] | None = None
     thickness: float | None = None
+    mark: str | None = None   # its schedule type, set by opening_schedule
     @property
     def area_m2(self) -> float: return self.width_m * self.height_m
+
+@dataclass
+class OpeningType:            # one row of the door and window schedule
+    mark: str                 # D1, D2... / W1, W2...
+    kind: str
+    width_m: float            # mean width of its openings
+    height_m: float
+    count: int
+    area_m2: float            # its openings together
 
 @dataclass
 class WallResult:
@@ -305,16 +328,19 @@ class WallResult:
     gross_area_m2: float
     openings_area_m2: float
     net_area_m2: float
+    footing: bool = True
 
 @dataclass
 class Takeoff:
     walls: list[WallResult]
     openings: list[Opening]
     warnings: list[str]
+    opening_types: list[OpeningType] = []   # field(default_factory=list)
 
 def polyline_length(p: Polyline) -> float: ...
 def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[float, tuple[float, float]]]: ...
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff: ...
+def opening_schedule(openings: list[Opening]) -> list[OpeningType]: ...   # also sets each opening's mark
 ```
 Formulas (normative):
 - `polyline_length` = sum of segment lengths; a `closed` polyline adds the
@@ -330,8 +356,15 @@ Formulas (normative):
   (gap ≤ tol, transitively) form one opening. Opening width = the larger side
   of the cluster's bounding box; centre = the bbox centre. `tol_m` comes from
   `factors["openings"]["cluster_tolerance_m"]`.
-- **Opening height** = `door_height_m` or `window_height_m` by kind, capped at
-  `wall_height_m`. Area = width × height.
+- **Opening height** = the `opening_heights` entry of its kind whose `width_m`
+  is nearest its width, within `TYPE_TOLERANCE_M` = 0.03 m; else
+  `door_height_m` or `window_height_m` by kind. Capped at the height of the
+  wall layer it is assigned to. Area = width × height.
+- **Wall height** of a layer = its `height_m`, else `wall_height_m`.
+- **Schedule** (`opening_schedule`): per kind, openings sorted widest first;
+  an opening joins the first type of the same height whose widest opening is
+  at most 0.03 m wider, else starts a new type. Marks `D1, D2…` / `W1, W2…`
+  in that order; a type's width is the mean of its openings'.
 - **Assignment**: each opening belongs to the selected wall layer with the
   segment nearest its centre (point-to-segment distance). No wall layers
   selected → `wall_layer = None`, nothing is subtracted, and a warning is added.
@@ -339,7 +372,7 @@ Formulas (normative):
   that layer, if `openings_break_walls`). Rationale: architects stop wall lines
   at doors/windows, so the gap must be added back before the opening area is
   subtracted (otherwise the wall above a door is lost).
-- Gross area = gross length × `wall_height_m`.
+- Gross area = gross length × the layer's wall height.
 - Openings area = sum of assigned openings' areas.
 - Net area = `max(gross − openings, 0)`.
 - A selected layer that doesn't exist in the drawing → a wall with zeros and a
@@ -369,7 +402,7 @@ def summarize(lines: list[BomLine]) -> list[BomLine]: ...   # the "materials" ta
 def cost_summary(materials_total: float, markups: dict, net_area_m2: float) -> dict: ...  # 1, cost_summary
 ```
 Notation: `A_s` = sum of net areas of walls with CHB size `s`; `A` = total net
-area; `L` = sum of gross lengths; `f` = factors; `price(code)` =
+area; `L` = sum of gross lengths of the walls with `footing` true; `f` = factors; `price(code)` =
 `settings.prices.get(code, f["items"][code]["price"])`.
 
 Rounding: `pcs` and `bags` → `ceil` to a whole number; `m3` → `ceil` to 2
@@ -416,9 +449,11 @@ Sheets, in order:
 2. **`Materials Summary`**: the `materials` table (Qty, Unit, Unit Cost, Amount
    formula, Total).
 3. **`Takeoff`**: walls table (Layer, CHB, Drawn length, Gross length, Height,
-   Gross area, Openings area, Net area, with totals) and openings table
-   (Layer, Kind, Width, Height, Area, Wall layer).
-4. **`Factors`**: every factor used (key, value) plus the settings, so the
+   Gross area, Openings area, Net area, Footing, with totals) and openings
+   table (Layer, Kind, Width, Height, Area, Wall layer, Mark).
+4. **`Door & Window Schedule`**: Mark, Kind, Width, Height, Qty, Total area,
+   with totals.
+5. **`Factors`**: every factor used (key, value) plus the settings, so the
    estimate can be audited.
 
 ---

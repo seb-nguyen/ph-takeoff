@@ -48,7 +48,7 @@ def compute_bom(takeoff: Takeoff, settings: Settings, factors: dict) -> list[Bom
         for size in chb["sizes"]
     }
     area = sum(w.net_area_m2 for w in takeoff.walls)  # A
-    length = sum(w.gross_length_m for w in takeoff.walls)  # L
+    length = sum(w.gross_length_m for w in takeoff.walls if w.footing)  # L: walls that sit on a footing
 
     # I. Masonry: blocks plus mortar for laying and filling cells (chb.*, mortar.classes.*).
     section = "Masonry (CHB laying)"
@@ -68,7 +68,7 @@ def compute_bom(takeoff: Takeoff, settings: Settings, factors: dict) -> list[Bom
         add_mix("Plastering", area * settings.plaster_faces * p["thickness_m"],
                 f["mortar"]["classes"][p["mortar_class"]])
 
-    # IV. Continuous footing under every wall, the only source of gravel (footing.*).
+    # IV. Continuous footing under the walls that have one, the only source of gravel (footing.*).
     if settings.include_footing:
         ft = f["footing"]
         add_mix("Wall footing", length * ft["width_m"] * ft["thickness_m"],

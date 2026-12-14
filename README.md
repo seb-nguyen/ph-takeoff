@@ -54,7 +54,15 @@ Fajardo.
 - **Wall modes:** double-line (both wall faces drawn, the architect's usual
   style) or centerline.
 - **Automatic openings.** Doors and windows are detected from geometry and
-  subtracted from the nearest wall. Door and window heights are settings.
+  subtracted from the nearest wall.
+- **Door and window schedule.** Openings are grouped into types (D1, D2…,
+  W1, W2…) by kind and width, labeled on the plan, with a count and area per
+  type. A plan has no heights, so each type's height can be set from the
+  plans' schedule (a 0.60 m toilet window, a 2.40 m main door). Point at a
+  row to find its openings on the plan.
+- **Per-layer walls.** Each wall layer can have its own height (lower
+  partitions, a higher firewall) and its own footing switch (interior
+  partitions often sit on the slab with no footing).
 - **Bill of materials** in four sections:
   - masonry: 4"/6" CHB, plus cement and sand for laying
   - 10 mm rebar
@@ -73,12 +81,13 @@ Fajardo.
   PH contractors build one: labor (% of materials), contingency and
   overhead & profit (% of direct cost), and VAT, with the cost per m² of
   wall. Every rate is editable; set any to 0.
-- **Excel export** with four sheets:
+- **Excel export** with five sheets:
   - **Estimate**: sections numbered I, II, III, live `=Qty*UnitCost` formulas,
     subtotals, the materials total, and a project cost summary whose rates
     are editable cells
   - **Materials Summary**
   - **Takeoff**: walls and openings
+  - **Door & Window Schedule**
   - **Factors**: every factor and setting used, so any estimate can be audited
 - **Transparent factors.** Every number lives in one TOML file with its
   source. See [docs/MATERIAL_FACTORS.md](docs/MATERIAL_FACTORS.md).
@@ -316,11 +325,12 @@ PH Takeoff is a focused MVP. Know these limits before you trust a number:
 - **Materials for CHB walls only.** There is no labor, formwork, tie wire or
   footing rebar. Columns, beams, slabs, roofing, finishes, and the doors and
   windows themselves are not estimated.
-- **A plan has no heights.** Door and window heights are single global
-  settings: every door gets the same height, and so does every window.
-- **Walls are assumed full height, single storey, and of one uniform
-  height.** The app does not handle gables, parapets, partial-height walls
-  or multi-storey buildings.
+- **A plan has no heights.** Door and window heights come from the settings,
+  per opening type at most: openings of the same kind within 3 cm in width
+  share one height.
+- **Walls are assumed full height and single storey.** Each wall layer has
+  one height. The app does not handle gables, parapets, walls of varying
+  height within a layer, or multi-storey buildings.
 - **Openings are found by clustering geometry** on the opening layers.
   Openings that touch, or sit within 0.20 m of each other, merge into one
   (e.g. a door beside a window on the same layer). Widths come from
@@ -350,9 +360,9 @@ PH Takeoff is a focused MVP. Know these limits before you trust a number:
 - **DXF only.** DWG files must be saved as DXF first. Only modelspace is
   read. Text, hatches, dimensions, paperspace layouts and external
   references are ignored.
-- **One footing everywhere.** The 0.60 × 0.20 m footing runs under every
-  selected wall, interior partitions included. It can only be turned off for
-  the whole estimate.
+- **One footing size.** The footing (0.60 × 0.20 m by default) has one size
+  for the whole estimate. It can be switched off per wall layer, but not
+  sized per layer.
 - **The factors are reference values** from Fajardo and common practice, not
   a structural design. Mortar, plaster and concrete carry no waste
   allowance. The values marked VERIFY in

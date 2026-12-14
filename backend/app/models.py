@@ -14,11 +14,21 @@ Price = Annotated[float, Field(ge=0, le=10_000_000, allow_inf_nan=False)]
 class WallLayer(BaseModel):
     layer: str
     chb_size: ChbSize = "4in"
+    height_m: float | None = Field(None, gt=0, le=20)  # None: Settings.wall_height_m
+    footing: bool = True  # interior partitions often sit on the slab, without a footing
 
 
 class OpeningLayer(BaseModel):
     layer: str
     kind: Literal["door", "window"]
+
+
+class OpeningHeight(BaseModel):
+    """The height of one opening type: every opening of this kind whose width is
+    within takeoff.TYPE_TOLERANCE_M of width_m (the schedule's type width)."""
+    kind: Literal["door", "window"]
+    width_m: float = Field(gt=0, le=20)
+    height_m: float = Field(gt=0, le=10)
 
 
 class Region(BaseModel):
@@ -74,6 +84,7 @@ class Settings(BaseModel):
     openings_break_walls: bool = True
     door_height_m: float = Field(2.1, gt=0, le=10)
     window_height_m: float = Field(1.2, gt=0, le=10)
+    opening_heights: list[OpeningHeight] = []  # per opening type; others use door/window_height_m
     plaster_faces: int = Field(2, ge=0, le=2)
     include_footing: bool = True
     prices: dict[str, Price] = {}  # code -> PHP per unit; missing codes use factors.toml

@@ -1,7 +1,7 @@
 """Wall lengths/areas and openings from the drawing (API_CONTRACT.md 3.2)."""
 import math
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .dxf_reader import Polyline
 from .models import Settings
@@ -11,6 +11,9 @@ Point = tuple[float, float]
 # Drawn wall thickness often includes plaster/finish, so an end cap can be a
 # bit longer than the CHB itself.
 END_CAP_SLACK_M = 0.05
+# Openings of one kind whose widths are this close are one type in the
+# schedule (D1, W2...): frames and drawing noise make a 0.90 door measure 0.89-0.92.
+TYPE_TOLERANCE_M = 0.03
 
 
 @dataclass
@@ -23,10 +26,22 @@ class Opening:
     wall_layer: str | None
     span: tuple[Point, Point] | None = None  # the gap on the wall's centreline
     thickness: float | None = None  # wall thickness at the opening
+    mark: str | None = None  # its type in the schedule: D1, W2...
 
     @property
     def area_m2(self) -> float:
         return self.width_m * self.height_m
+
+
+@dataclass
+class OpeningType:
+    """One row of the door and window schedule."""
+    mark: str
+    kind: str
+    width_m: float  # mean width of its openings
+    height_m: float
+    count: int
+    area_m2: float  # all its openings together
 
 
 @dataclass
@@ -39,6 +54,7 @@ class WallResult:
     gross_area_m2: float
     openings_area_m2: float
     net_area_m2: float
+    footing: bool = True  # a footing runs under this layer's walls
 
 
 @dataclass
@@ -46,6 +62,7 @@ class Takeoff:
     walls: list[WallResult]
     openings: list[Opening]
     warnings: list[str]
+    opening_types: list[OpeningType] = field(default_factory=list)
 
 
 def polyline_length(p: Polyline) -> float:
@@ -129,11 +146,10 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         for seg in _segments(p)
     ]
     chb_thickness = {sel.layer: factors["chb"]["sizes"][sel.chb_size]["thickness_m"] for sel in settings.wall_layers}
+    wall_height = {sel.layer: sel.height_m or settings.wall_height_m for sel in settings.wall_layers}
     tol = factors["openings"]["cluster_tolerance_m"]
     openings = []
     for sel in settings.opening_layers:
-        height = settings.door_height_m if sel.kind == "door" else settings.window_height_m
-        height = min(height, settings.wall_height_m)  # an opening can't be taller than its wall
         for box in _cluster_boxes(by_layer.get(sel.layer, []), tol):
             x0, y0, x1, y1 = box
             center = ((x0 + x1) / 2, (y0 + y1) / 2)
@@ -143,11 +159,14 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             span = thickness = None
             if nearest:
                 span, thickness = _span(box, nearest, wall_segments, chb_thickness[wall_layer])
-            openings.append(Opening(sel.layer, sel.kind, max(x1 - x0, y1 - y0), height, center, wall_layer,
-                                    span, thickness))
+            width = max(x1 - x0, y1 - y0)
+            # An opening can't be taller than the wall it is in.
+            height = min(_opening_height(sel.kind, width, settings), wall_height.get(wall_layer, settings.wall_height_m))
+            openings.append(Opening(sel.layer, sel.kind, width, height, center, wall_layer, span, thickness))
 
     walls = []
     for sel in settings.wall_layers:
+        height = wall_height[sel.layer]
         layer_polys = by_layer.get(sel.layer, [])
         if settings.wall_mode == "double_line":
             # Both faces are drawn; half the total is the centreline length.
@@ -162,13 +181,46 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             # Wall lines stop at openings: add the gaps back so the wall above a
             # door / below a window is counted before the opening is subtracted.
             gross_length += sum(o.width_m for o in own)
-        gross_area = gross_length * settings.wall_height_m
+        gross_area = gross_length * height
         openings_area = sum(o.area_m2 for o in own)
         walls.append(WallResult(
-            sel.layer, sel.chb_size, drawn, gross_length, settings.wall_height_m,
-            gross_area, openings_area, max(gross_area - openings_area, 0.0),
+            sel.layer, sel.chb_size, drawn, gross_length, height,
+            gross_area, openings_area, max(gross_area - openings_area, 0.0), sel.footing,
         ))
-    return Takeoff(walls, openings, warnings)
+    return Takeoff(walls, openings, warnings, opening_schedule(openings))
+
+
+def _opening_height(kind: str, width: float, settings: Settings) -> float:
+    """The height set for this opening's type (the nearest listed width within
+    TYPE_TOLERANCE_M), else the door / window height."""
+    listed = [h for h in settings.opening_heights
+              if h.kind == kind and abs(h.width_m - width) <= TYPE_TOLERANCE_M + 1e-9]
+    if listed:
+        return min(listed, key=lambda h: abs(h.width_m - width)).height_m
+    return settings.door_height_m if kind == "door" else settings.window_height_m
+
+
+def opening_schedule(openings: list[Opening]) -> list[OpeningType]:
+    """The door and window schedule: openings of one kind and height whose widths
+    are within TYPE_TOLERANCE_M of the widest in their group are one type.
+    Marks run D1, D2... then W1, W2..., widest first. Sets each opening's mark."""
+    types = []
+    for kind, letter in (("door", "D"), ("window", "W")):
+        groups: list[list[Opening]] = []
+        for o in sorted((o for o in openings if o.kind == kind), key=lambda o: (-o.width_m, -o.height_m)):
+            group = next((g for g in groups if g[0].width_m - o.width_m <= TYPE_TOLERANCE_M + 1e-9
+                          and math.isclose(g[0].height_m, o.height_m)), None)
+            if group:
+                group.append(o)
+            else:
+                groups.append([o])
+        for n, group in enumerate(groups, start=1):
+            mark = f"{letter}{n}"
+            for o in group:
+                o.mark = mark
+            types.append(OpeningType(mark, kind, sum(o.width_m for o in group) / len(group), group[0].height_m,
+                                     len(group), sum(o.area_m2 for o in group)))
+    return types
 
 
 def _span(box, nearest, wall_segments, chb_m: float) -> tuple[tuple[Point, Point] | None, float | None]:

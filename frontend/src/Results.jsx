@@ -1,5 +1,6 @@
 import { costSummary, MARKUPS } from './costs.js'
 import { metres, money, qty } from './format.js'
+import { sameType } from './roles.js'
 
 // Money is recomputed here from the current unit prices so price edits show
 // instantly. Like the server, each line is rounded to centavos before summing;
@@ -8,6 +9,8 @@ const lineAmount = (quantity, price) => Math.round(quantity * price * 100) / 100
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+const typedHeight = (typeHeights, type) => typeHeights.find((h) => sameType(h, type.kind, type.width_m))?.height_m
+
 export default function Results({
   estimate,
   stale,
@@ -15,6 +18,10 @@ export default function Results({
   unitPrices,
   onPriceChange,
   onResetPrices,
+  typeHeights,
+  onTypeHeight,
+  onResetTypeHeights,
+  onHoverMark,
   markups,
   markupsChanged,
   onMarkupChange,
@@ -22,7 +29,8 @@ export default function Results({
   onExport,
   exporting,
 }) {
-  const { walls, openings, bom, materials, warnings } = estimate
+  // `?? []`: the frontend and API deploy separately, so tolerate an API a version behind.
+  const { walls, openings, bom, materials, warnings, opening_types: openingTypes = [] } = estimate
   const amountOf = (line) => lineAmount(line.quantity, unitPrices[line.code] ?? line.unit_price)
   const grandTotal = bom.reduce((sum, line) => sum + amountOf(line), 0)
   // A plain loop rather than Object.groupBy, which Safari before 17.4 lacks.
@@ -90,6 +98,66 @@ export default function Results({
           {openings.length > 0 && ' (circled on the plan)'}.
         </p>
       </section>
+
+      {openingTypes.length > 0 && (
+        <section className={card} aria-busy={stale}>
+          <div className="card-head">
+            <h2>Door and window schedule</h2>
+            <button type="button" onClick={onResetTypeHeights} disabled={typeHeights.length === 0}>
+              Reset heights
+            </button>
+          </div>
+          <p className="muted">
+            Openings of the same kind and width are one type. A plan has no heights, so set each type's height from the
+            plans' schedule (e.g. 0.60 m for toilet windows). Point at a row to find its openings on the plan.
+          </p>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Mark</th>
+                  <th scope="col">Kind</th>
+                  <th scope="col" className="num">Width (m)</th>
+                  <th scope="col" className="num">Height (m)</th>
+                  <th scope="col" className="num">Qty</th>
+                  <th scope="col" className="num">Area (m²)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {openingTypes.map((type) => (
+                  <tr
+                    key={type.mark}
+                    className="schedule-row"
+                    onPointerEnter={() => onHoverMark(type.mark)}
+                    onPointerLeave={() => onHoverMark(null)}
+                  >
+                    <th scope="row" className={`mark role-${type.kind}`}>
+                      {type.mark}
+                    </th>
+                    <td>{type.kind === 'door' ? 'Door' : 'Window'}</td>
+                    <td className="num">{metres(type.width_m)}</td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        className="pct"
+                        min="0.1"
+                        max="10"
+                        step="0.05"
+                        aria-label={`Height of ${type.mark}, in metres`}
+                        value={typedHeight(typeHeights, type) ?? type.height_m}
+                        onFocus={() => onHoverMark(type.mark)}
+                        onChange={(e) => onTypeHeight(type.kind, type.width_m, e.target.value)}
+                      />
+                    </td>
+                    <td className="num">{type.count}</td>
+                    <td className="num">{metres(type.area_m2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className={card} aria-busy={stale}>
         <h2>Bill of materials</h2>

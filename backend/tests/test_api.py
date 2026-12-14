@@ -146,7 +146,7 @@ def test_estimate_simple_room():
     # walls: the hand-checked takeoff from samples/README.md
     assert body["walls"] == [{
         "layer": "A-WALL", "chb_size": "6in", "drawn_length_m": 11.9, "gross_length_m": 14.0,
-        "height_m": 3.0, "gross_area_m2": 42.0, "openings_area_m2": 3.33, "net_area_m2": 38.67,
+        "height_m": 3.0, "gross_area_m2": 42.0, "openings_area_m2": 3.33, "net_area_m2": 38.67, "footing": True,
     }]
     assert body["totals"]["net_wall_area_m2"] == approx(38.67)
     door, window = sorted(body["openings"], key=lambda o: o["layer"])
@@ -204,7 +204,7 @@ def test_export_xlsx():
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     assert 'filename="simple-room-estimate.xlsx"' in r.headers["content-disposition"]
     wb = openpyxl.load_workbook(io.BytesIO(r.content))
-    assert wb.sheetnames == ["Estimate", "Materials Summary", "Takeoff", "Factors"]
+    assert wb.sheetnames == ["Estimate", "Materials Summary", "Takeoff", "Door & Window Schedule", "Factors"]
     values = {c.value for row in wb["Estimate"].iter_rows() for c in row if c.value is not None}
     assert "BILL OF MATERIALS AND COST ESTIMATE" in values
     assert {"TOTAL MATERIALS COST", "PROJECT COST SUMMARY", "GRAND TOTAL (F + G)"} <= values
@@ -358,3 +358,26 @@ def test_estimate_has_a_cost_summary_from_the_markups():
 
 def test_negative_markup_is_rejected():
     assert post("/api/estimate", {**ROOM_SETTINGS, "markups": {"vat_pct": -12}}).status_code == 400
+
+
+# --- door and window schedule ---------------------------------------------------------------------
+def test_estimate_has_a_door_and_window_schedule():
+    body = post("/api/estimate").json()
+    assert body["opening_types"] == [
+        {"mark": "D1", "kind": "door", "width_m": 0.9, "height_m": 2.1, "count": 1, "area_m2": 1.89},
+        {"mark": "W1", "kind": "window", "width_m": 1.2, "height_m": 1.2, "count": 1, "area_m2": 1.44},
+    ]
+    assert sorted(o["mark"] for o in body["openings"]) == ["D1", "W1"]
+
+
+def test_type_heights_and_layer_options_round_trip():
+    settings = {**ROOM_SETTINGS,
+                "wall_layers": [{"layer": "A-WALL", "chb_size": "6in", "height_m": 2.8, "footing": False}],
+                "opening_heights": [{"kind": "window", "width_m": 1.2, "height_m": 0.6}]}
+    body = post("/api/estimate", settings).json()
+    assert (body["walls"][0]["height_m"], body["walls"][0]["footing"]) == (2.8, False)
+    assert next(t for t in body["opening_types"] if t["mark"] == "W1")["height_m"] == 0.6
+    assert not any(line["section"] == "Wall footing" for line in body["bom"])
+    wb = openpyxl.load_workbook(io.BytesIO(post("/api/export", settings).content))
+    rows = list(wb["Door & Window Schedule"].iter_rows(min_row=4, max_row=5, values_only=True))
+    assert rows == [("D1", "Door", 0.9, 2.1, 1, 1.89), ("W1", "Window", 1.2, 0.6, 1, 0.72)]

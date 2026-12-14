@@ -6,7 +6,7 @@ import { ROLES } from './roles.js'
 // layer picker and the legend.
 // Dragging a box sets the area to count: real drawings often hold several
 // views side by side (the same plan twice, a roof plan, other floors).
-function PlanPreview({ plan, roles, openings = [], region, onRegionChange }) {
+function PlanPreview({ plan, roles, openings = [], highlight, region, onRegionChange }) {
   const flipped = useRef(null)
   const [drag, setDrag] = useState(null) // { from: [x, y], to: [x, y] } in drawing metres
   const { min_x, min_y, max_x, max_y } = plan.bounds
@@ -73,7 +73,13 @@ function PlanPreview({ plan, roles, openings = [], region, onRegionChange }) {
           {lines}
           {/* Mark each detected opening so the user can check what was counted. */}
           {openings.map((o, i) => (
-            <circle key={i} className={`marker role-${o.kind}`} cx={o.center[0]} cy={o.center[1]} r={size * 0.012} />
+            <circle
+              key={i}
+              className={`marker role-${o.kind}${highlight ? (o.mark === highlight ? ' active' : ' dim') : ''}`}
+              cx={o.center[0]}
+              cy={o.center[1]}
+              r={size * (o.mark === highlight ? 0.02 : 0.012)}
+            />
           ))}
           {shown && (
             <rect
@@ -83,6 +89,22 @@ function PlanPreview({ plan, roles, openings = [], region, onRegionChange }) {
               width={shown.max_x - shown.min_x}
               height={shown.max_y - shown.min_y}
             />
+          )}
+        </g>
+        {/* Type marks (D1, W2) outside the mirrored group, so the text isn't upside down. */}
+        <g className="mark-labels" fontSize={size * 0.018}>
+          {openings.map(
+            (o, i) =>
+              o.mark && (
+                <text
+                  key={i}
+                  className={`role-${o.kind}${highlight ? (o.mark === highlight ? ' active' : ' dim') : ''}`}
+                  x={o.center[0] + size * 0.016}
+                  y={-o.center[1] - size * 0.012}
+                >
+                  {o.mark}
+                </text>
+              ),
           )}
         </g>
       </svg>

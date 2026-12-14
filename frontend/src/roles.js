@@ -22,15 +22,31 @@ export function guessRole(layerName) {
   return 'ignore'
 }
 
+export const isWall = (role) => role === 'wall4' || role === 'wall6'
+
 // Turns the per-layer roles into the `wall_layers` / `opening_layers`
-// fields of Settings, in the layer table's order.
-export function layerSettings(layers, roles) {
+// fields of Settings, in the layer table's order. wallOptions holds a wall
+// layer's own height (empty: the global wall height) and footing switch.
+export function layerSettings(layers, roles, wallOptions = {}) {
   const wall_layers = []
   const opening_layers = []
   for (const { name } of layers) {
     const role = roles[name]
-    if (role === 'wall4' || role === 'wall6') wall_layers.push({ layer: name, chb_size: role === 'wall6' ? '6in' : '4in' })
+    if (isWall(role)) {
+      const { height_m, footing = true } = wallOptions[name] ?? {}
+      wall_layers.push({
+        layer: name,
+        chb_size: role === 'wall6' ? '6in' : '4in',
+        ...(Number(height_m) > 0 && { height_m: Number(height_m) }),
+        footing,
+      })
+    }
     if (role === 'door' || role === 'window') opening_layers.push({ layer: name, kind: role })
   }
   return { wall_layers, opening_layers }
 }
+
+// Same rule as the backend (takeoff.TYPE_TOLERANCE_M): a height set for an
+// opening type applies to openings of its kind within 3 cm of its width.
+const TYPE_TOLERANCE_M = 0.03
+export const sameType = (entry, kind, width) => entry.kind === kind && Math.abs(entry.width_m - width) <= TYPE_TOLERANCE_M + 1e-9

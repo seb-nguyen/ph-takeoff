@@ -5,7 +5,7 @@ import PlanPreview from './PlanPreview.jsx'
 import Results from './Results.jsx'
 import SettingsForm from './SettingsForm.jsx'
 import SpecsForm from './SpecsForm.jsx'
-import { guessRole, layerSettings } from './roles.js'
+import { guessRole, layerSettings, sameType } from './roles.js'
 
 // three.js is big: load it only when someone opens the 3D view.
 const Plan3D = lazy(() => import('./Plan3D.jsx'))
@@ -51,6 +51,9 @@ export default function App() {
   const [file, setFile] = useState(null) // the DXF, re-sent with every call (stateless API)
   const [plan, setPlan] = useState(null) // POST /api/parse result
   const [roles, setRoles] = useState({}) // layer name -> role value from roles.js
+  const [wallOptions, setWallOptions] = useState({}) // wall layer -> { height_m, footing }
+  const [typeHeights, setTypeHeights] = useState([]) // [{ kind, width_m, height_m as typed }] per opening type
+  const [hoveredMark, setHoveredMark] = useState(null) // schedule row under the pointer, e.g. "D1"
   const parsedFile = useRef(null) // the file the shown plan was parsed from
   const [estimate, setEstimate] = useState(null) // POST /api/estimate result
   const [exporting, setExporting] = useState(false)
@@ -63,13 +66,14 @@ export default function App() {
   const defaultPrices = Object.fromEntries((defaults?.items ?? []).map((i) => [i.code, i.unit_price]))
   const priceOverrides = Object.fromEntries(Object.entries(prices).map(([code, v]) => [code, Math.max(0, Number(v) || 0)]))
   const unitPrices = { ...defaultPrices, ...priceOverrides }
-  const layers = plan && layerSettings(plan.layers, roles)
+  const layers = plan && layerSettings(plan.layers, roles, wallOptions)
+  const openingHeights = typeHeights.filter((h) => Number(h.height_m) > 0).map((h) => ({ ...h, height_m: Number(h.height_m) }))
   const hasWalls = Boolean(layers?.wall_layers.length)
   // As a string, the request body is an effect dependency that only changes
   // when a value inside it really changed.
   const markupOverrides = Object.fromEntries(Object.entries(filled(markups)).map(([k, v]) => [k, Math.max(0, Number(v) || 0)]))
   const shownMarkups = { ...defaults?.markups, ...markups }
-  const request = settings && layers && { ...settings, ...layers, specs: filled(specs) }
+  const request = settings && layers && { ...settings, ...layers, opening_heights: openingHeights, specs: filled(specs) }
   const settingsJson = request ? JSON.stringify({ ...request, prices: priceOverrides, markups: markupOverrides }) : ''
   // What an estimate's quantities depend on. Prices and markups are left out:
   // their edits already re-total on screen instantly, so they don't make the numbers stale.
@@ -104,7 +108,14 @@ export default function App() {
     setSettings((s) => s && { ...s, region: null }) // a box drawn on the last drawing means nothing on this one
     setPlan(null)
     setRoles({})
+    setWallOptions({})
+    setTypeHeights([])
     setEstimate(null)
+  }
+
+  // A schedule height replaces the one set before for the same type.
+  function setTypeHeight(kind, width_m, height_m) {
+    setTypeHeights((list) => [...list.filter((h) => !sameType(h, kind, width_m)), { kind, width_m, height_m }])
   }
 
   function loadSample(name) {
@@ -249,7 +260,16 @@ export default function App() {
                 {plan ? (
                   <>
                     <p className="muted">Roles were guessed from the layer names. Change any that are wrong.</p>
-                    <LayerTable layers={plan.layers} roles={roles} onChange={(name, role) => setRoles((r) => ({ ...r, [name]: role }))} />
+                    <LayerTable
+                      layers={plan.layers}
+                      roles={roles}
+                      wallOptions={wallOptions}
+                      wallHeight={settings.wall_height_m}
+                      onChange={(name, role) => setRoles((r) => ({ ...r, [name]: role }))}
+                      onWallOption={(name, key, value) =>
+                        setWallOptions((o) => ({ ...o, [name]: { ...o[name], [key]: value } }))
+                      }
+                    />
                   </>
                 ) : (
                   <p className="muted">The drawing's layers will be listed here.</p>
@@ -261,17 +281,19 @@ export default function App() {
                 <SettingsForm settings={settings} onChange={(key, value) => setSettings((s) => ({ ...s, [key]: value }))} />
               </section>
 
-              <section className="card">
-                <h2>4. Specs</h2>
-                <SpecsForm
-                  defaults={defaults.specs}
-                  options={defaults.spec_options}
-                  overrides={specs}
-                  settings={settings}
-                  onChange={(key, value) => setSpecs((s) => withChange(s, key, value, defaults.specs[key]))}
-                  onReset={() => setSpecs({})}
-                />
-              </section>
+              {defaults.specs && (
+                <section className="card">
+                  <h2>4. Specs</h2>
+                  <SpecsForm
+                    defaults={defaults.specs}
+                    options={defaults.spec_options}
+                    overrides={specs}
+                    settings={settings}
+                    onChange={(key, value) => setSpecs((s) => withChange(s, key, value, defaults.specs[key]))}
+                    onReset={() => setSpecs({})}
+                  />
+                </section>
+              )}
             </div>
 
             <div className="column">
@@ -287,10 +309,17 @@ export default function App() {
                 </div>
                 {plan && show3d ? (
                   <Suspense fallback={<p className="placeholder">Loading the 3D view…</p>}>
-                    <Plan3D plan={plan} roles={roles} estimate={shownEstimate} settings={settings} />
+                    <Plan3D plan={plan} roles={roles} estimate={shownEstimate} settings={settings} wallLayers={layers.wall_layers} />
                   </Suspense>
                 ) : plan ? (
-                  <PlanPreview plan={plan} roles={roles} openings={shownEstimate?.openings} region={settings.region} onRegionChange={setRegion} />
+                  <PlanPreview
+                    plan={plan}
+                    roles={roles}
+                    openings={shownEstimate?.openings}
+                    highlight={hoveredMark}
+                    region={settings.region}
+                    onRegionChange={setRegion}
+                  />
                 ) : (
                   <p className="placeholder">
                     {file ? `Reading ${file.name}…` : 'Upload a DXF floor plan or try a sample to see it here.'}
@@ -310,6 +339,10 @@ export default function App() {
                   unitPrices={unitPrices}
                   onPriceChange={(code, value) => setPrices((p) => ({ ...p, [code]: value }))}
                   onResetPrices={() => setPrices({})}
+                  typeHeights={typeHeights}
+                  onTypeHeight={setTypeHeight}
+                  onResetTypeHeights={() => setTypeHeights([])}
+                  onHoverMark={setHoveredMark}
                   markups={shownMarkups}
                   markupsChanged={Object.keys(markups).length > 0}
                   onMarkupChange={(key, value) => setMarkups((m) => ({ ...m, [key]: value }))}

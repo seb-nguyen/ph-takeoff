@@ -43,6 +43,7 @@ def build_workbook(takeoff: Takeoff, lines: list[BomLine], materials: list[BomLi
     _estimate_sheet(wb.active, lines, settings, source_filename, factors["markups"], net_area)
     _materials_sheet(wb.create_sheet("Materials Summary"), materials)
     _takeoff_sheet(wb.create_sheet("Takeoff"), takeoff)
+    _schedule_sheet(wb.create_sheet("Door & Window Schedule"), takeoff)
     _factors_sheet(wb.create_sheet("Factors"), settings, factors)
     for ws in wb.worksheets:
         ws.page_setup.orientation = "landscape"
@@ -136,28 +137,45 @@ def _materials_sheet(ws: Worksheet, materials: list[BomLine]) -> None:
 
 
 def _takeoff_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
-    _title(ws, "QUANTITY TAKEOFF", 8)
+    _title(ws, "QUANTITY TAKEOFF", 9)
     ws.cell(3, 1, "Walls").font = BOLD
     _header(ws, 4, ["Layer", "CHB", "Drawn length (m)", "Gross length (m)", "Height (m)",
-                    "Gross area (m²)", "Openings area (m²)", "Net area (m²)"],
-            [24, 8, 18, 18, 12, 18, 20, 16])
+                    "Gross area (m²)", "Openings area (m²)", "Net area (m²)", "Footing"],
+            [24, 8, 18, 18, 12, 18, 20, 16, 10])
     numbers = {c: NUMBER for c in range(3, 9)}
     for r, w in enumerate(takeoff.walls, start=5):
         _row(ws, r, [w.layer, w.chb_size, w.drawn_length_m, w.gross_length_m, w.height_m,
-                     w.gross_area_m2, w.openings_area_m2, w.net_area_m2], formats=numbers)
+                     w.gross_area_m2, w.openings_area_m2, w.net_area_m2, "Yes" if w.footing else "No"],
+             formats=numbers)
         _as_text(ws.cell(r, 1))
     r = 5 + len(takeoff.walls)
     total = [f"=SUM({c}5:{c}{r - 1})" for c in "CD"] + [None] + [f"=SUM({c}5:{c}{r - 1})" for c in "FGH"]
-    _row(ws, r, ["TOTAL", None, *total], bold=True, fill=HEADER_FILL, formats=numbers)
+    _row(ws, r, ["TOTAL", None, *total, None], bold=True, fill=HEADER_FILL, formats=numbers)
 
     r += 2
     ws.cell(r, 1, "Openings").font = BOLD
-    _header(ws, r + 1, ["Layer", "Kind", "Width (m)", "Height (m)", "Area (m²)", "Wall layer"])
+    _header(ws, r + 1, ["Layer", "Kind", "Width (m)", "Height (m)", "Area (m²)", "Wall layer", "Mark"])
     for r, o in enumerate(takeoff.openings, start=r + 2):
-        _row(ws, r, [o.layer, o.kind, o.width_m, o.height_m, o.area_m2, o.wall_layer or "(none)"],
+        _row(ws, r, [o.layer, o.kind, o.width_m, o.height_m, o.area_m2, o.wall_layer or "(none)", o.mark],
              formats={3: NUMBER, 4: NUMBER, 5: NUMBER})
         _as_text(ws.cell(r, 1))
         _as_text(ws.cell(r, 6))
+
+
+def _schedule_sheet(ws: Worksheet, takeoff: Takeoff) -> None:
+    """Door and window schedule: one row per opening type, as on the plans' schedule sheet."""
+    _title(ws, "DOOR AND WINDOW SCHEDULE", 6)
+    _header(ws, 3, ["Mark", "Kind", "Width (m)", "Height (m)", "Qty", "Total area (m²)"], [10, 10, 12, 12, 8, 16])
+    for r, o in enumerate(takeoff.opening_types, start=4):
+        _row(ws, r, [o.mark, o.kind.capitalize(), round(o.width_m, 2), o.height_m, o.count, round(o.area_m2, 3)],
+             formats={3: NUMBER, 4: NUMBER, 6: NUMBER})
+        ws.cell(r, 1).alignment = CENTER
+    last = 3 + len(takeoff.opening_types)
+    _row(ws, last + 1, ["TOTAL", None, None, None, f"=SUM(E4:E{last})", f"=SUM(F4:F{last})"],
+         bold=True, fill=HEADER_FILL, formats={6: NUMBER})
+    ws.cell(last + 3, 1, "Widths are measured from the drawing; heights are the app's settings, "
+                         "since a floor plan has none. Check both against the plans' schedule.").font = Font(italic=True)
+    ws.freeze_panes = "A4"
 
 
 def _factors_sheet(ws: Worksheet, settings: Settings, factors: dict) -> None:
