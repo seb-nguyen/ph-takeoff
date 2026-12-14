@@ -568,3 +568,67 @@ input.pct {
 .plan .dim {
   opacity: 0.25;
 }
+
+/* ---- Plan tools: zoom, pan, measure ---- */
+
+.plan-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.plan-tools button {
+  padding: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.plan-tools .readout {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+.plan svg.tool-pan {
+  cursor: grab;
+}
+
+.plan svg.tool-panning {
+  cursor: grabbing;
+}
+
+.plan .measure line {
+  stroke: #dc2626;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.plan .measure rect {
+  fill: #dc2626;
+}
+
+.plan .snap {
+  fill: none;
+  stroke: #dc2626;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* A point on a line (not its end) snaps with a diamond. */
+.plan .snap-line {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: rotate(45deg);
+}
+
+.plan .measure-label {
+  fill: #b91c1c;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 0.25em;
+  pointer-events: none;
+}

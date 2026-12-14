@@ -33,7 +33,12 @@ Fajardo.
 
 - **DXF upload** (up to 20 MB), or one click to load a bundled sample plan.
 - **Plan preview** drawn as SVG, plus a list of layers with their entity
-  counts and total line lengths.
+  counts and total line lengths. Scroll to zoom at the pointer, pan with the
+  Pan tool or the middle mouse button, and read the cursor's coordinates in
+  metres.
+- **Measure tool.** Click two points to check a dimension against the
+  drawing (and so the drawing units) before trusting the takeoff. Points
+  snap to line ends and to lines; the distance and its Δx/Δy are shown.
 - **3D view.** One click raises the plan to wall height. Walls are colored by
   CHB size, the wall above doors and around windows is filled back in (the
   same add-back the takeoff uses), and doors and windows are see-through
