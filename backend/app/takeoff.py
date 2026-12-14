@@ -55,6 +55,12 @@ def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[floa
     (transitively), e.g. a door leaf and its swing arc, into one opening.
     Returns (width, centre) per opening: the longer side and the centre of the
     group's bounding box, in order of each group's first polyline."""
+    return [(max(x1 - x0, y1 - y0), ((x0 + x1) / 2, (y0 + y1) / 2))
+            for x0, y0, x1, y1 in _cluster_boxes(polylines, tol_m)]
+
+
+def _cluster_boxes(polylines: list[Polyline], tol_m: float) -> list[tuple[float, float, float, float]]:
+    """Bounding box of each opening (see cluster_openings)."""
     boxes = [_bbox(p.points) for p in polylines]
     parent = list(range(len(boxes)))  # union-find forest
 
@@ -69,7 +75,7 @@ def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[floa
     order = sorted(range(len(boxes)), key=lambda i: boxes[i][0])
     for k, i in enumerate(order):
         for j in order[k + 1 :]:
-            if boxes[j][0] - boxes[i][2] > tol_m:
+            if boxes[j][0] - boxes[i][2] > tol_m + 1e-9:  # same epsilon as the test below
                 break
             dx = max(boxes[j][0] - boxes[i][2], boxes[i][0] - boxes[j][2], 0.0)
             dy = max(boxes[j][1] - boxes[i][3], boxes[i][1] - boxes[j][3], 0.0)
@@ -79,11 +85,7 @@ def cluster_openings(polylines: list[Polyline], tol_m: float) -> list[tuple[floa
     groups: dict[int, list[Point]] = defaultdict(list)
     for i, p in enumerate(polylines):
         groups[root(i)].extend(p.points)
-    result = []
-    for points in groups.values():
-        x0, y0, x1, y1 = _bbox(points)
-        result.append((max(x1 - x0, y1 - y0), ((x0 + x1) / 2, (y0 + y1) / 2)))
-    return result
+    return [_bbox(points) for points in groups.values()]
 
 
 def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict) -> Takeoff:
@@ -100,8 +102,16 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
         warnings.append("No wall layers selected: no wall quantities were computed.")
     if not settings.opening_layers:
         warnings.append("No opening layers selected: openings were not subtracted.")
+    if polylines:
+        x0, y0, x1, y1 = _bbox([pt for p in polylines for pt in p.points])
+        size = max(x1 - x0, y1 - y0)
+        if not 2 <= size <= 300:  # a wrong $INSUNITS (e.g. inches on a mm drawing) scales everything
+            warnings.append(f"The drawing is {size:,.1f} m across. If that's not right, set the drawing units.")
 
-    # Each opening goes to the wall layer whose nearest segment is closest to its centre.
+    # Each opening goes to the wall layer with the segment nearest its bounding
+    # box. Not its centre: a door's centre sits half a swing inside the room,
+    # often closer to a partition than to its own wall, whose faces stop at
+    # the jambs on the box's edge. Ties (to the mm) go to the nearest centre.
     wall_segments = [
         (sel.layer, seg)
         for sel in settings.wall_layers
@@ -113,10 +123,13 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
     for sel in settings.opening_layers:
         height = settings.door_height_m if sel.kind == "door" else settings.window_height_m
         height = min(height, settings.wall_height_m)  # an opening can't be taller than its wall
-        for width, center in cluster_openings(by_layer.get(sel.layer, []), tol):
-            nearest = min(wall_segments, key=lambda ws: _distance_to_segment(center, *ws[1]), default=None)
+        for box in _cluster_boxes(by_layer.get(sel.layer, []), tol):
+            x0, y0, x1, y1 = box
+            center = ((x0 + x1) / 2, (y0 + y1) / 2)
+            nearest = min(wall_segments, default=None, key=lambda ws: (
+                round(_box_distance(box, *ws[1]), 3), _distance_to_segment(center, *ws[1])))
             wall_layer = nearest[0] if nearest else None  # None: no wall layer to subtract from
-            openings.append(Opening(sel.layer, sel.kind, width, height, center, wall_layer))
+            openings.append(Opening(sel.layer, sel.kind, max(x1 - x0, y1 - y0), height, center, wall_layer))
 
     walls = []
     for sel in settings.wall_layers:
@@ -125,7 +138,7 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
             # Both faces are drawn; half the total is the centreline length.
             # End caps (jambs, wall ends) are not wall length, so leave them out.
             cap_m = factors["chb"]["sizes"][sel.chb_size]["thickness_m"] + END_CAP_SLACK_M
-            drawn = sum(_face_length(p, cap_m) for p in layer_polys) / 2
+            drawn = _face_length(layer_polys, cap_m) / 2
         else:
             drawn = sum(polyline_length(p) for p in layer_polys)
         own = [o for o in openings if o.wall_layer == sel.layer]
@@ -143,25 +156,37 @@ def compute_takeoff(polylines: list[Polyline], settings: Settings, factors: dict
     return Takeoff(walls, openings, warnings)
 
 
-def _face_length(p: Polyline, cap_m: float) -> float:
-    """Length of a double-line wall polyline without its end caps.
+def _face_length(polylines: list[Polyline], cap_m: float) -> float:
+    """Total length of a double-line wall layer without its end caps.
 
-    An end cap is a segment no longer than cap_m that is square to its
-    neighbours (or has none): the line drawn across the wall at a door/window
-    jamb or a wall end. Counted, each opening would add a wall thickness.
-    Chords of a curved wall are short too, but nearly parallel to their
-    neighbours, so they are kept.
+    An end cap is a segment no longer than cap_m that meets other segments of
+    the layer only at right angles: the line drawn across the wall at a
+    door/window jamb or a wall end. Counted, each opening would add a wall
+    thickness. Chords of a curved wall are short too, but run in line with the
+    chords they meet, so they are kept; so is a short line touching nothing.
+    Neighbours are found across the whole layer, as exploded drawings have
+    every segment as a separate LINE.
     """
-    segs = _segments(p)
-    n = len(segs)
+    segs = [s for p in polylines for s in _segments(p)]
+    # shortcut: endpoints are matched after rounding to 1 mm, so two ends 0.4 mm apart can straddle a
+    # rounding boundary and miss each other; snap with a spatial grid if sloppy drawings show up.
+    at: dict[Point, list[int]] = defaultdict(list)
+    for i, (a, b) in enumerate(segs):
+        at[_mm(a)].append(i)
+        at[_mm(b)].append(i)
     total = 0.0
-    for i, seg in enumerate(segs):
-        length = math.dist(*seg)
-        neighbours = [(i - 1) % n, (i + 1) % n] if p.closed else [j for j in (i - 1, i + 1) if 0 <= j < n]
-        is_cap = length <= cap_m and all(_abs_cos(seg, segs[j]) < 0.5 for j in neighbours if j != i)
-        if not is_cap:
-            total += length
+    for i, (a, b) in enumerate(segs):
+        length = math.dist(a, b)
+        if length <= cap_m + 1e-6:  # 1e-6: a 150 mm cap on a 100 + 50 mm limit is still a cap
+            neighbours = {j for end in (a, b) for j in at[_mm(end)] if j != i}
+            if neighbours and all(_abs_cos(segs[i], segs[j]) < 0.5 for j in neighbours):
+                continue
+        total += length
     return total
+
+
+def _mm(p: Point) -> Point:
+    return round(p[0], 3), round(p[1], 3)
 
 
 def _abs_cos(s: tuple[Point, Point], t: tuple[Point, Point]) -> float:
@@ -180,6 +205,16 @@ def _segments(p: Polyline) -> list[tuple[Point, Point]]:
 def _bbox(points: list[Point]) -> tuple[float, float, float, float]:
     xs, ys = [x for x, _ in points], [y for _, y in points]
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def _box_distance(box: tuple[float, float, float, float], a: Point, b: Point) -> float:
+    """Distance between a bounding box and a segment: the closest of the
+    segment's ends to the box, or of the box's corners to the segment."""
+    # shortcut: a segment crossing the box with both ends outside isn't 0; fine for walls, which end at jambs.
+    x0, y0, x1, y1 = box
+    ends = min(math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) for x, y in (a, b))
+    corners = min(_distance_to_segment(c, a, b) for c in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)))
+    return min(ends, corners)
 
 
 def _distance_to_segment(p: Point, a: Point, b: Point) -> float:
